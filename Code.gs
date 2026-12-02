@@ -3,7 +3,7 @@
  * Secrets belong in Apps Script Project Settings > Script properties.
  */
 // Bump with every change; shown in the dashboard header and checked by tests.js.
-const APP_VERSION = '1.0.25';
+const APP_VERSION = '1.0.26';
 
 
 const CONFIG = Object.freeze({
@@ -591,6 +591,46 @@ function isNewsletter_(message) {
 function senderAddressOf_(from) {
   const angled = String(from || '').match(/<([^>]+)>/);
   return (angled ? angled[1] : String(from || '')).trim().toLowerCase();
+}
+
+// Everything needed to see why a newsletter's links or text were kept or lost, in one
+// copyable block. Addresses are reduced to hosts; message bodies are shown only as the
+// cleaned text the publisher works from.
+function buildFeedbackBundle(messageId) {
+  const settings = getSettings_();
+  let message;
+  if (messageId) {
+    message = GmailApp.getMessageById(messageId);
+  } else {
+    const threads = GmailApp.search('(' + settings.gmailQuery + ') in:inbox -in:trash -in:spam', 0, 10);
+    message = threads.map(thread => thread.getMessages()[thread.getMessages().length - 1]).find(candidate => isNewsletter_(candidate));
+  }
+  if (!message) throw new Error('No matching newsletter is in the Inbox.');
+  return feedbackBundleFor_(message, settings);
+}
+
+function feedbackBundleFor_(message, settings) {
+  if (!isNewsletter_(message)) throw new Error('This message is not a verified newsletter.');
+  const html = String(message.getBody() || '');
+  const report = [];
+  const extracted = htmlToImageAwareText_(html, settings.maxNewsletterImages, settings.maxNewsletterLinks, report);
+  let post = ensureImageMarkers_(extracted.text, extracted.images);
+  post = ensureLinkMarkers_(post, extracted.links);
+  const hostOf = url => (String(url || '').match(/^https?:\/\/([^/]+)/i) || [])[1] || '';
+  return {
+    subject: message.getSubject(),
+    receivedAt: message.getDate().toISOString(),
+    anchorsInHtml: (html.match(/<a\b/gi) || []).length,
+    linksChecked: report.map(item => ({ label: item.label, host: item.host, result: item.reason })),
+    linksKept: extracted.links.map(link => ({ label: link.label, host: hostOf(link.url) })),
+    linkTagsSkipped: (html.match(/<a\b[^>]*>[\s\S]*?<\/a>/gi) || [])
+      .filter(link => !/href\s*=\s*["']https?:\/\//i.test(link.match(/<a\b[^>]*>/i)[0]))
+      .slice(0, 20)
+      .map(link => ({ tag: link.match(/<a\b[^>]*>/i)[0].replace(/https?:\/\/([^\s"'>\/]+)[^\s"'>]*/gi, 'https://$1/…').slice(0, 200), text: link.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80) })),
+    imagesKept: extracted.images.length,
+    cleanedSource: extracted.text.slice(0, 8000),
+    postBeforeRewrite: post.slice(0, 8000)
+  };
 }
 
 // Read-only: lists every link in the newest matching newsletter and why it was kept or dropped.
