@@ -346,4 +346,9 @@ assert(!tokenMessage.includes('ABCdef_secret') && tokenMessage.includes('bot[red
 const staged = sandbox.stageError_('Rewriting with Gemini', new Error('Gemini request failed (HTTP 503).'));
 assert(staged.message.startsWith('Rewriting with Gemini failed.') && staged.message.includes('Gmail was not changed'), staged.message);
 
+// Inline badges keep their words: 'Group <img alt="of 9" width="40"> wisdom' must read 'Group of 9 wisdom'.
+const badge = sandbox.htmlToImageAwareText_('<p>From the Group <img src="https://cdn.example.org/badge.png" width="40" height="40" alt="of 9"> wisdom.</p><img src="https://cdn.example.org/spacer.gif" width="1" height="1" alt=""><img src="https://cdn.example.org/logo.png" width="80" height="30" alt="Espavo logo">', 8, 30, []);
+assert(badge.text.replace(/\s+/g, ' ').includes('From the Group of 9 wisdom.'), 'badge words must be kept: ' + badge.text);
+assert(!/logo/i.test(badge.text), 'logo alt text must not be kept');
+
 console.log('All local helper tests passed.');

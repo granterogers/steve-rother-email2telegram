@@ -3,7 +3,7 @@
  * Secrets belong in Apps Script Project Settings > Script properties.
  */
 // Bump with every change; shown in the dashboard header and checked by tests.js.
-const APP_VERSION = '1.0.26';
+const APP_VERSION = '1.0.27';
 
 
 const CONFIG = Object.freeze({
@@ -628,6 +628,7 @@ function feedbackBundleFor_(message, settings) {
       .slice(0, 20)
       .map(link => ({ tag: link.match(/<a\b[^>]*>/i)[0].replace(/https?:\/\/([^\s"'>\/]+)[^\s"'>]*/gi, 'https://$1/…').slice(0, 200), text: link.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80) })),
     imagesKept: extracted.images.length,
+    imageTagsNotKept: (html.match(/<img\b[^>]*>/gi) || []).filter(tag => !newsletterImageFromTag_(tag)).slice(0, 25).map(tag => ({ alt: ((tag.match(/\balt\s*=\s*["']([^"']*)["']/i) || [])[1] || '').slice(0, 60), width: (tag.match(/\bwidth\s*=\s*["']?(\d+)/i) || [])[1] || '', height: (tag.match(/\bheight\s*=\s*["']?(\d+)/i) || [])[1] || '' })),
     cleanedSource: extracted.text.slice(0, 8000),
     postBeforeRewrite: post.slice(0, 8000)
   };
@@ -751,7 +752,8 @@ function htmlToImageAwareText_(html, maxImages, maxLinks, report) {
     .replace(/<img\b[^>]*>/gi, function(tag) {
       if (images.length >= maxImages) return ' ';
       const candidate = newsletterImageFromTag_(tag);
-      if (!candidate || seen[candidate.url]) return ' ';
+      if (!candidate) return inlineImageAltText_(tag);
+      if (seen[candidate.url]) return ' ';
       seen[candidate.url] = true;
       candidate.marker = '[[IMAGE_' + (images.length + 1) + ']]';
       images.push(candidate);
@@ -834,6 +836,17 @@ function applyCircularTransparency_(images) {
 
 function circularTransparentImageUrl_(url) {
   return 'https://images.weserv.nl/?url=' + encodeURIComponent(String(url || '')) + '&w=800&h=800&fit=cover&mask=circle&mbg=ffffff&output=jpg';
+}
+
+// Small inline images (badges, wordmarks) are not kept as pictures, but their alt text can be
+// words of the sentence they sit in, such as "of 9" in "Group of 9". Keep that text, unless it
+// names an icon, logo, tracker or social network.
+function inlineImageAltText_(tag) {
+  const alt = ((tag.match(/\balt\s*=\s*["']([^"']*)["']/i) || [])[1] || '').replace(/\s+/g, ' ').trim();
+  const width = numericDimension_((tag.match(/\bwidth\s*=\s*["']?(\d+)/i) || [])[1]);
+  const blocked = /(?:logo|icon|spacer|pixel|tracking|facebook|instagram|youtube|tiktok|linkedin|pinterest|twitter|unsubscribe|social|image|photo)/i;
+  if (alt.length < 2 || alt.length > 40 || blocked.test(alt) || (width && width > 120)) return ' ';
+  return ' ' + decodeHtmlEntities_(alt) + ' ';
 }
 
 function numericDimension_(value) {
