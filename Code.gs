@@ -3,7 +3,7 @@
  * Secrets belong in Apps Script Project Settings > Script properties.
  */
 // Bump with every change; shown in the dashboard header and checked by tests.js.
-const APP_VERSION = '1.0.28';
+const APP_VERSION = '1.0.29';
 
 
 const CONFIG = Object.freeze({
@@ -631,7 +631,17 @@ function feedbackBundleFor_(message, settings) {
     imagesKept: extracted.images.length,
     imageTagsNotKept: (html.match(/<img\b[^>]*>/gi) || []).filter(tag => !newsletterImageFromTag_(tag)).slice(0, 25).map(tag => ({ alt: ((tag.match(/\balt\s*=\s*["']([^"']*)["']/i) || [])[1] || '').slice(0, 60), width: (tag.match(/\bwidth\s*=\s*["']?(\d+)/i) || [])[1] || '', height: (tag.match(/\bheight\s*=\s*["']?(\d+)/i) || [])[1] || '' })),
     cleanedSource: extracted.text.slice(0, 8000),
-    postBeforeRewrite: post.slice(0, 8000)
+    images: (html.match(/<img\b[^>]*>/gi) || []).slice(0, 40).map(tag => {
+      const src = ((tag.match(/\bsrc\s*=\s*["']([^"']+)["']/i) || [])[1] || '').trim();
+      return {
+        src: src,
+        alt: ((tag.match(/\balt\s*=\s*["']([^"']*)["']/i) || [])[1] || '').slice(0, 80),
+        width: (tag.match(/\bwidth\s*=\s*["']?(\d+)/i) || [])[1] || '',
+        height: (tag.match(/\bheight\s*=\s*["']?(\d+)/i) || [])[1] || '',
+        kept: extracted.images.some(image => image.url === src || image.originalUrl === src)
+      };
+    }),
+    telegramHtml: buildTelegramRichHtml_(post, extracted.images, extracted.links).replace(/href="(https?:\/\/[^"\/]+)\/[^"]*"/g, 'href="$1/…"').slice(0, 12000)
   };
 }
 
