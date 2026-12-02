@@ -3,7 +3,7 @@
  * Secrets belong in Apps Script Project Settings > Script properties.
  */
 // Bump with every change; shown in the dashboard header and checked by tests.js.
-const APP_VERSION = '1.0.27';
+const APP_VERSION = '1.0.28';
 
 
 const CONFIG = Object.freeze({
@@ -627,6 +627,7 @@ function feedbackBundleFor_(message, settings) {
       .filter(link => !/href\s*=\s*["']https?:\/\//i.test(link.match(/<a\b[^>]*>/i)[0]))
       .slice(0, 20)
       .map(link => ({ tag: link.match(/<a\b[^>]*>/i)[0].replace(/https?:\/\/([^\s"'>\/]+)[^\s"'>]*/gi, 'https://$1/…').slice(0, 200), text: link.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80) })),
+    imageTagsInEmail: (html.match(/<img\b[^>]*>/gi) || []).length,
     imagesKept: extracted.images.length,
     imageTagsNotKept: (html.match(/<img\b[^>]*>/gi) || []).filter(tag => !newsletterImageFromTag_(tag)).slice(0, 25).map(tag => ({ alt: ((tag.match(/\balt\s*=\s*["']([^"']*)["']/i) || [])[1] || '').slice(0, 60), width: (tag.match(/\bwidth\s*=\s*["']?(\d+)/i) || [])[1] || '', height: (tag.match(/\bheight\s*=\s*["']?(\d+)/i) || [])[1] || '' })),
     cleanedSource: extracted.text.slice(0, 8000),
