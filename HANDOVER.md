@@ -228,3 +228,8 @@ Every change bumps `APP_VERSION` and adds a line here.
 | 1.0.17 | Matching now requires only the exact sender address, at the owner's request. Header checks are diagnostic only. The sender match compares the full address, so look-alike addresses are rejected. |
 | 1.0.16 | Read-only "Why is my newsletter not found?" diagnostic in Connections. Matching is split into named checks so a mismatch shows which check failed. |
 | 1.0.15 | Newsletter sender changed to `mailmanager@kjbm.steverother.org` (fixed in code). DKIM accepts that subdomain or its parent `steverother.org`. Counters such as "Day 12 of 30" or a lone "#12" are removed before rewriting. |
+
+
+## Testing feedback workflow
+
+Each test run is saved as a folder under `feedback-local/` (not committed: AGENTS.md forbids committing newsletter content). The folder holds `email.eml` (the test email as saved from Gmail), `observed.txt` (the Telegram text seen for it) and `notes.md` (feedback). Run `node tools/feedback/compare.js feedback-local/<run>` to write `generated-post.txt`, `generated-links.txt` and `report.txt`, and compare them with the observed text.
