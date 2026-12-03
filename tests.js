@@ -351,4 +351,31 @@ const badge = sandbox.htmlToImageAwareText_('<p>From the Group <img src="https:/
 assert(badge.text.replace(/\s+/g, ' ').includes('From the Group of 9 wisdom.'), 'badge words must be kept: ' + badge.text);
 assert(!/logo/i.test(badge.text), 'logo alt text must not be kept');
 
+// Substack: draft-only. Drafts are created with uploaded images, publish and schedule are refused, and changed previews are rejected.
+const substackCalls = [];
+const substackProps = { SUBSTACK_PUBLICATION_URL: 'https://steverother.substack.com', SUBSTACK_COOKIE: 'substack.sid=TESTCOOKIE' };
+sandbox.PropertiesService = { getScriptProperties: () => ({ getProperty: key => substackProps[key] || null, setProperty: (key, value) => { substackProps[key] = value; }, deleteProperty: () => {} }) };
+sandbox.UrlFetchApp = { fetch: (url, options) => {
+  substackCalls.push({ url, options: options || {} });
+  const json = (code, body) => ({ getResponseCode: () => code, getContentText: () => JSON.stringify(body), getHeaders: () => ({ 'Content-Type': 'image/jpeg' }), getBlob: () => ({ setName() { return this; } }) });
+  if (url.includes('/api/v1/image')) return json(200, { url: 'https://substack-cdn.example/uploaded.jpg' });
+  if (url.includes('/api/v1/drafts')) return json(200, { id: 4242 });
+  return json(200, {});
+} };
+const substackPreview = { messageId: 'm1', proposedPost: '[[IMAGE_1]]\n[[B]] Heading [[/B]]\nSee [[LINK_1]] now.', images: [{ marker: '[[IMAGE_1]]', url: 'https://cdn.example.org/a.jpg' }], links: [{ marker: '[[LINK_1]]', url: 'https://steverother.org/event', label: 'Book here' }] };
+const substackResult = sandbox.saveSubstackDraftFromPreview(Object.assign({ confirmPhrase: 'SAVE SUBSTACK DRAFT', title: 'Test', previewSignature: sandbox.signTestPreview_(substackPreview) }, substackPreview));
+assert.strictEqual(substackResult.draftId, 4242);
+const substackDraft = substackCalls.find(call => call.url.endsWith('/api/v1/drafts'));
+const substackBody = JSON.parse(JSON.parse(substackDraft.options.payload).draft_body);
+assert.strictEqual(substackBody.content[0].type, 'captionedImage', 'image marker becomes a captioned image');
+assert.strictEqual(substackBody.content[0].attrs.src, 'https://substack-cdn.example/uploaded.jpg', 'image must be the uploaded Substack address');
+assert.strictEqual(substackBody.content[1].content[0].marks[0].type, 'strong');
+assert.strictEqual(substackBody.content[1].content[0].text, 'Heading', 'bold text has no stray spaces');
+assert.strictEqual(substackBody.content[2].content[1].marks[0].attrs.href, 'https://steverother.org/event', 'link keeps its address');
+assert(substackCalls.filter(call => call.url.includes('substack.com')).every(call => call.options.headers && call.options.headers.Cookie === 'substack.sid=TESTCOOKIE'), 'every Substack call sends the session cookie');
+assert(substackCalls.filter(call => !call.url.includes('substack.com')).every(call => !(call.options.headers && call.options.headers.Cookie)), 'the Substack cookie must never be sent to another host');
+assert(!substackCalls.some(call => /publish|schedule/.test(call.url)), 'no publish or schedule request may be made');
+assert.throws(() => sandbox.substackRequest_({ publication: 'https://a.substack.com', cookie: 'x' }, '/drafts/1/publish', { method: 'post' }), /publishing is disabled/);
+assert.throws(() => sandbox.saveSubstackDraftFromPreview(Object.assign({ confirmPhrase: 'SAVE SUBSTACK DRAFT', previewSignature: 'stale' }, substackPreview)), /changed after generation/);
+
 console.log('All local helper tests passed.');

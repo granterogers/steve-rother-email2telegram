@@ -3,7 +3,7 @@
  * Secrets belong in Apps Script Project Settings > Script properties.
  */
 // Bump with every change; shown in the dashboard header and checked by tests.js.
-const APP_VERSION = '1.0.30';
+const APP_VERSION = '1.0.31';
 
 
 const CONFIG = Object.freeze({
@@ -35,6 +35,8 @@ const CONFIG = Object.freeze({
 const PROP = Object.freeze({
   geminiKey: 'GEMINI_API_KEY',
   telegramToken: 'TELEGRAM_BOT_TOKEN',
+  substackPublicationUrl: 'SUBSTACK_PUBLICATION_URL',
+  substackCookie: 'SUBSTACK_COOKIE',
   telegramChatId: 'TELEGRAM_CHAT_ID',
   telegramThreadId: 'TELEGRAM_THREAD_ID',
   telegramRegistry: 'TELEGRAM_REGISTRY',
@@ -100,7 +102,118 @@ function saveDashboardSecrets(input) {
   const props = PropertiesService.getScriptProperties();
   if (input && String(input.geminiKey || '').trim()) props.setProperty(PROP.geminiKey, String(input.geminiKey).trim());
   if (input && String(input.telegramToken || '').trim()) props.setProperty(PROP.telegramToken, String(input.telegramToken).trim());
+  if (input && String(input.substackCookie || '').trim()) props.setProperty(PROP.substackCookie, String(input.substackCookie).trim());
+  if (input && String(input.substackPublicationUrl || '').trim()) props.setProperty(PROP.substackPublicationUrl, String(input.substackPublicationUrl).trim().replace(/\/+$/, ''));
   return { saved: true, geminiConfigured: Boolean(props.getProperty(PROP.geminiKey)), telegramConfigured: Boolean(props.getProperty(PROP.telegramToken)) };
+}
+
+// Substack drafts. Draft-only by design: this code can create and update unpublished drafts,
+// and it refuses any publish or schedule request. Nothing is emailed to subscribers from here.
+function substackConfig_() {
+  const props = PropertiesService.getScriptProperties();
+  const publication = String(props.getProperty(PROP.substackPublicationUrl) || '').trim().replace(/\/+$/, '');
+  const cookie = String(props.getProperty(PROP.substackCookie) || '').trim();
+  if (!/^https:\/\/[a-z0-9-]+\.substack\.com$/i.test(publication)) {
+    throw new Error('Set the Substack publication address in Connections, for example https://yourname.substack.com.');
+  }
+  if (!cookie) throw new Error('Add the Substack session cookie in Connections. It is stored only in Script Properties.');
+  return { publication: publication, cookie: cookie };
+}
+
+function substackRequest_(config, path, options) {
+  if (/\/(?:publish|schedule)/.test(path)) throw new Error('Substack publishing is disabled in this build. Only drafts can be created.');
+  const response = UrlFetchApp.fetch(config.publication + '/api/v1' + path, Object.assign({
+    muteHttpExceptions: true,
+    headers: { Cookie: config.cookie, 'User-Agent': 'Mozilla/5.0 (Espavo newsletter automation)' }
+  }, options || {}));
+  const code = response.getResponseCode();
+  if (code < 200 || code >= 300) throw new Error(describeHttpFailure_('Substack', code, 1, response.getContentText()));
+  return response;
+}
+
+function substackUploadImage_(config, imageUrl) {
+  const source = UrlFetchApp.fetch(imageUrl, { muteHttpExceptions: true });
+  if (source.getResponseCode() !== 200) throw new Error('An image could not be downloaded for Substack (HTTP ' + source.getResponseCode() + ').');
+  const type = String(source.getHeaders()['Content-Type'] || source.getHeaders()['content-type'] || 'image/jpeg');
+  const extension = /png/i.test(type) ? 'png' : /gif/i.test(type) ? 'gif' : 'jpg';
+  const blob = source.getBlob().setName('newsletter-image.' + extension);
+  const data = parseJson_(substackRequest_(config, '/image', { method: 'post', payload: { image: blob } }).getContentText()) || {};
+  if (!data.url) throw new Error('Substack did not return an address for an uploaded image.');
+  return data.url;
+}
+
+// Splits one line into text nodes with bold, italic and link marks. Link markers become the link's label.
+function substackInline_(line, linkByMarker) {
+  const nodes = [];
+  let bold = false, italic = false;
+  String(line).split(/(\[\[LINK_\d+\]\]|\[\[\/?B\]\]|\[\[\/?I\]\])/g).forEach(part => {
+    if (!part) return;
+    if (part === '[[B]]') { bold = true; return; }
+    if (part === '[[/B]]') { bold = false; return; }
+    if (part === '[[I]]') { italic = true; return; }
+    if (part === '[[/I]]') { italic = false; return; }
+    const link = linkByMarker[part];
+    const text = link ? String(link.label || link.url) : part;
+    if (!text.trim()) return;
+    const marks = [];
+    if (bold) marks.push({ type: 'strong' });
+    if (italic) marks.push({ type: 'em' });
+    if (link) marks.push({ type: 'link', attrs: { href: link.url } });
+    const node = { type: 'text', text: text };
+    if (marks.length) node.marks = marks;
+    nodes.push(node);
+  });
+  return nodes;
+}
+
+// Converts the publisher's post into Substack's ProseMirror document: paragraphs, bold, italic,
+// links, and images as captioned images placed where their markers are.
+function substackDocFromPost_(post, imageUrls, links) {
+  const linkByMarker = {};
+  (links || []).forEach(link => { linkByMarker[link.marker] = link; });
+  const content = [];
+  String(post || '').split(/\n{2,}/).map(block => block.trim()).filter(Boolean).forEach(block => {
+    block.split('\n').map(line => line.trim()).filter(Boolean).forEach(line => {
+      line.split(/(\[\[IMAGE_\d+\]\])/g).filter(Boolean).forEach(part => {
+        if (/^\[\[IMAGE_\d+\]\]$/.test(part)) {
+          if (!imageUrls[part]) throw new Error('Image ' + part + ' was not uploaded to Substack. Nothing was saved.');
+          content.push({ type: 'captionedImage', attrs: { src: imageUrls[part] } });
+          return;
+        }
+        const inline = substackInline_(part, linkByMarker);
+        if (!inline.length) return;
+        inline[0].text = inline[0].text.replace(/^\s+/, '');
+        inline[inline.length - 1].text = inline[inline.length - 1].text.replace(/\s+$/, '');
+        content.push({ type: 'paragraph', content: inline });
+      });
+    });
+  });
+  return { type: 'doc', content: content };
+}
+
+// Creates one unpublished Substack draft from a generated preview. Gmail is not modified.
+function createSubstackDraft_(title, post, images, links) {
+  const config = substackConfig_();
+  const imageUrls = {};
+  (images || []).forEach(image => { imageUrls[image.marker] = substackUploadImage_(config, image.url); });
+  const doc = substackDocFromPost_(post, imageUrls, links);
+  const response = substackRequest_(config, '/drafts', {
+    method: 'post',
+    contentType: 'application/json',
+    payload: JSON.stringify({ draft_title: String(title || 'Newsletter').slice(0, 200), draft_subtitle: '', audience: 'everyone', draft_body: JSON.stringify(doc) })
+  });
+  const draft = parseJson_(response.getContentText()) || {};
+  if (!draft.id) throw new Error('Substack did not confirm the draft.');
+  return { draftId: draft.id, imageCount: Object.keys(imageUrls).length, title: String(title || '') };
+}
+
+// Dashboard entry point. The preview must be unchanged since it was generated.
+function saveSubstackDraftFromPreview(input) {
+  input = input || {};
+  const preview = { messageId: String(input.messageId || ''), proposedPost: String(input.proposedPost || ''), images: input.images || [], links: input.links || [] };
+  if (String(input.previewSignature || '') !== signTestPreview_(preview)) throw new Error('The preview changed after generation. Generate it again before saving.');
+  if (String(input.confirmPhrase || '') !== 'SAVE SUBSTACK DRAFT') throw new Error('Confirm the draft save first.');
+  return createSubstackDraft_(input.title, preview.proposedPost, preview.images, preview.links);
 }
 
 function runDashboardDryTest() {

@@ -233,3 +233,10 @@ Every change bumps `APP_VERSION` and adds a line here.
 ## Testing feedback workflow
 
 Each test run is saved as a folder under `feedback-local/` (not committed: AGENTS.md forbids committing newsletter content). The folder holds `email.eml` (the test email as saved from Gmail), `observed.txt` (the Telegram text seen for it) and `notes.md` (feedback). Run `node tools/feedback/compare.js feedback-local/<run>` to write `generated-post.txt`, `generated-links.txt` and `report.txt`, and compare them with the observed text.
+
+
+## Substack (draft-only)
+
+The send step has **Save previews as Substack drafts**. It creates unpublished drafts only. Nothing is published, scheduled or emailed to subscribers, and Gmail is not changed. The code refuses any publish or schedule request.
+
+Setup: in Connections, enter the publication address (for example https://yourname.substack.com) and the substack.sid session cookie from a signed-in browser. Both are stored in Script Properties. The cookie expires, so it may need replacing. The endpoints are unofficial (see docs/SUBSTACK_RESEARCH.md).
