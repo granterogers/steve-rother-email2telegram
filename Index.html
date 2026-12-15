@@ -131,6 +131,9 @@
   // bold, italic and links only. Pictures use the sources the server checked (public https
   // addresses unless noted); a picture that could not be fetched is marked for manual adding.
   function substackHtmlFromPreview(r,sources){
+    // Tracking addresses are never copied, even if they reached the preview text.
+    function removeTrackingAddresses(text){return String(text||'').replace(/https?:\/\/[^\s<>()]+/gi,u=>/(?:mlsend\.com|mailerlite\.com|kjbm\.steverother\.org\/c\/|unsubscribe)/i.test(u)?'':u).replace(/[ \t]{2,}/g,' ').replace(/\n{3,}/g,'\n\n')}
+    r=Object.assign({},r,{proposedPost:removeTrackingAddresses(r.proposedPost)});
     const esc=s=>String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
     const images={};(r.images||[]).forEach(i=>{images[i.marker]=i});
     const links={};(r.links||[]).forEach(l=>{links[l.marker]=l});
@@ -180,7 +183,8 @@
     return {html:out.join('\n'),counts:counts};
   }
   function substackPlainFromPreview(r){
-    let text=String(r.proposedPost||'');
+    function removeTrackingAddresses(text){return String(text||'').replace(/https?:\/\/[^\s<>()]+/gi,u=>/(?:mlsend\.com|mailerlite\.com|kjbm\.steverother\.org\/c\/|unsubscribe)/i.test(u)?'':u).replace(/[ \t]{2,}/g,' ').replace(/\n{3,}/g,'\n\n')}
+    let text=removeTrackingAddresses(r.proposedPost);
     (r.images||[]).forEach(i=>{text=text.split(i.marker).join('')});
     (r.links||[]).forEach(l=>{text=text.split(l.marker).join(l.label||'')});
     return text.replace(/\[\[\/?[BI]\]\]/g,'').replace(/\n{3,}/g,'\n\n').trim();

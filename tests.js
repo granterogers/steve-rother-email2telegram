@@ -434,4 +434,11 @@ assert(sources['https://lh3.googleusercontent.com/x'].src.startsWith('data:image
 assert.strictEqual(sources['https://cdn.example.org/missing.jpg'].mode, 'missing', 'a picture that cannot be fetched is missing');
 assert.strictEqual(sources['http://insecure.example.org/b.jpg'].mode, 'missing', 'only https pictures are used');
 
+// A tracking address left in the preview text must never reach the copied HTML or plain text.
+{
+  const trackedUrl = 'https://email.kjbm.steverother.org/c/eJxskMGO2zAMRL_GuhQxJEq2pYMOLdoAPfcDD';
+  const copied = builder({ images: [], links: [{ marker: '[[LINK_1]]', url: 'https://example.org/a', label: 'Learn more' }], proposedPost: 'Title\n' + trackedUrl + '\nBody [[LINK_1]]' }, {});
+  assert(!copied.html.includes('kjbm.steverother.org/c/'), 'tracking address must not appear in the copied HTML');
+  assert(copied.html.includes('<a href="https://example.org/a">Learn more</a>'), 'real links are still copied');
+}
 console.log('All local helper tests passed.');
