@@ -176,7 +176,8 @@
       const html=substackHtmlFromPreview(r,pictures||{});
       const plain=substackPlainFromPreview(r);
       box.innerHTML=html;
-      const done='Copied. Open a new post in Substack and paste once (Ctrl+V or Cmd+V). Check the pictures and links after pasting.';
+      const embedded=(r.images||[]).filter(i=>pictures&&pictures[i.url]).length;const total=(r.images||[]).length;const pictureNote=' Pictures embedded: '+embedded+' of '+total+(embedded<total?'. The others are pasted as links to the email, so check them.':'.');
+      const done='Copied. Open a new post in Substack and paste once (Ctrl+V or Cmd+V). Check the pictures and links after pasting.'+pictureNote;
       try{
         await navigator.clipboard.write([new ClipboardItem({'text/html':new Blob([html],{type:'text/html'}),'text/plain':new Blob([plain],{type:'text/plain'})})]);
         box.classList.add('hidden');
