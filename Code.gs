@@ -3,7 +3,7 @@
  * Secrets belong in Apps Script Project Settings > Script properties.
  */
 // Bump with every change; shown in the dashboard header and checked by tests.js.
-const APP_VERSION = '1.0.38';
+const APP_VERSION = '1.0.39';
 
 
 const CONFIG = Object.freeze({
