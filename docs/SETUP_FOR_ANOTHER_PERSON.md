@@ -9,6 +9,31 @@ You need:
 - A Telegram account, and a Telegram group where posts should appear.
 - Optional: a Substack publication, if you want to copy posts there.
 
+## Quickest way (the owner shares the project)
+
+The owner shares the Apps Script project with the other person's Google account. They make their own copy.
+
+**The owner does:**
+1. Open the project at https://script.google.com and press **Share** (top right).
+2. Add the other person's Google email address and set the role to **Viewer**. Do not choose Editor; an Editor could change the code.
+3. Send them this guide.
+
+**The other person does:**
+1. Open the shared project from the email invitation, or from **My Drive** after it has been shared with them.
+2. Choose **File → Make a copy**, and give it a name such as **Newsletter helper**.
+3. In their copy, go to **Deploy → New deployment**, choose **Web app**, set **Execute as** to **Me** and **Who has access** to **Only myself**, then press **Deploy** and **Allow**.
+4. Open the Web app URL. Continue from **Step 3** below (their own Gemini key), **Step 4** (their own Telegram bot and group), **Step 6** (connecting keys and groups) and **Step 7** (scanning their Inbox).
+
+Their copy starts empty. The owner's keys, bot and group are not copied, and nothing is shared except the code.
+
+Their Google account must receive the newsletter. A copy cannot find emails that have not reached their Inbox.
+
+If making a copy is refused, use the step-by-step method below instead.
+
+---
+
+## Step-by-step method (copy the files from GitHub)
+
 ## Step 1: Get the code
 
 1. Open https://github.com/granterogers/steve-rother-email2telegram in your browser.
