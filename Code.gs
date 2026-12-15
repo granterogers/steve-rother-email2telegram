@@ -3,7 +3,7 @@
  * Secrets belong in Apps Script Project Settings > Script properties.
  */
 // Bump with every change; shown in the dashboard header and checked by tests.js.
-const APP_VERSION = '1.0.35';
+const APP_VERSION = '1.0.36';
 
 
 const CONFIG = Object.freeze({
@@ -39,6 +39,7 @@ const PROP = Object.freeze({
   telegramToken: 'TELEGRAM_BOT_TOKEN',
   substackPublicationUrl: 'SUBSTACK_PUBLICATION_URL',
   substackCookie: 'SUBSTACK_COOKIE',
+  newsletterSender: 'NEWSLETTER_SENDER',
   telegramChatId: 'TELEGRAM_CHAT_ID',
   telegramThreadId: 'TELEGRAM_THREAD_ID',
   telegramRegistry: 'TELEGRAM_REGISTRY',
@@ -74,6 +75,7 @@ function getDashboardState() {
       geminiConfigured: Boolean(props.getProperty(PROP.geminiKey)),
       telegramConfigured: Boolean(props.getProperty(PROP.telegramToken)),
       destinationConfigured: Boolean(props.getProperty(PROP.telegramChatId)),
+      substackConfigured: Boolean(props.getProperty(PROP.substackCookie)) && Boolean(props.getProperty(PROP.substackPublicationUrl)),
       productionTopic: Number(props.getProperty(PROP.telegramThreadId) || 0),
       liveMode: props.getProperty(PROP.liveMode) === 'true',
       triggerInstalled: ScriptApp.getProjectTriggers().some(t => t.getHandlerFunction() === 'scheduledRun'),
@@ -94,6 +96,13 @@ function saveDashboardSettings(input) {
   const props = PropertiesService.getScriptProperties();
   const clean = sanitizeSettings_(input || {});
   props.setProperty('UI_CONFIG', JSON.stringify(clean));
+  const requested = String((input && input.sender) || '').trim().toLowerCase();
+  if (requested && requested !== CONFIG.sender) {
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(requested)) throw new Error('The newsletter sender must be a full email address.');
+    props.setProperty(PROP.newsletterSender, requested);
+  } else {
+    props.deleteProperty(PROP.newsletterSender);
+  }
   if (clean.testMessageId) props.setProperty(PROP.testMessageId, clean.testMessageId);
   if (clean.telegramChatId) props.setProperty(PROP.telegramChatId, clean.telegramChatId);
   if (clean.testTelegramChatId) props.setProperty(PROP.testTelegramChatId, clean.testTelegramChatId);
@@ -1580,8 +1589,15 @@ function decodeHtmlEntities_(value) {
 }
 
 function getSettings_() {
-  const saved = parseJson_(PropertiesService.getScriptProperties().getProperty('UI_CONFIG')) || {};
-  return sanitizeSettings_(Object.assign({}, CONFIG, saved));
+  const props = PropertiesService.getScriptProperties();
+  const saved = parseJson_(props.getProperty('UI_CONFIG')) || {};
+  const settings = sanitizeSettings_(Object.assign({}, CONFIG, saved));
+  const chosen = String(props.getProperty(PROP.newsletterSender) || '').trim().toLowerCase();
+  if (chosen) {
+    settings.sender = chosen;
+    settings.gmailQuery = 'from:' + chosen + ' newer_than:180d -in:spam -in:trash';
+  }
+  return settings;
 }
 
 function sanitizeSettings_(input) {

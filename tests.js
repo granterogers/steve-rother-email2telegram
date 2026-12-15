@@ -383,4 +383,17 @@ const repairLinks = [{ marker: '[[LINK_1]]', url: 'https://steverother.org/a', l
 const repairedDraft = sandbox.ensureImageMarkers_(sandbox.ensureLinkMarkers_('Watch it here [[LINK_1]] then a sentence.', repairLinks), []);
 assert(repairedDraft.includes('[[LINK_1]]') && repairedDraft.includes('[[LINK_2]]'), 'missing link must be repaired: ' + repairedDraft);
 
+// Sender choice: the default comes from CONFIG; a different address is stored only when the owner chooses one.
+const senderProps = {};
+sandbox.Session = { getEffectiveUser: () => ({ getEmail: () => 'owner@example.org' }) };
+sandbox.ScriptApp = { getProjectTriggers: () => [] };
+sandbox.PropertiesService = { getScriptProperties: () => ({ getProperty: key => senderProps[key] || null, setProperty: (key, value) => { senderProps[key] = value; }, deleteProperty: key => { delete senderProps[key]; } }) };
+assert.strictEqual(sandbox.getSettings_().sender, 'mailmanager@kjbm.steverother.org', 'default sender comes from CONFIG');
+sandbox.saveDashboardSettings({ sender: 'news@example.org' });
+assert.strictEqual(sandbox.getSettings_().sender, 'news@example.org', 'a chosen sender is used');
+assert(sandbox.getSettings_().gmailQuery.startsWith('from:news@example.org '), 'the Gmail search follows the chosen sender');
+sandbox.saveDashboardSettings({ sender: 'mailmanager@kjbm.steverother.org' });
+assert.strictEqual(sandbox.getSettings_().sender, 'mailmanager@kjbm.steverother.org', 'choosing the default clears the stored choice');
+assert.throws(() => sandbox.saveDashboardSettings({ sender: 'not-an-address' }), /full email address/);
+
 console.log('All local helper tests passed.');
