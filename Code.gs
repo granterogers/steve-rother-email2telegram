@@ -3,7 +3,7 @@
  * Secrets belong in Apps Script Project Settings > Script properties.
  */
 // Bump with every change; shown in the dashboard header and checked by tests.js.
-const APP_VERSION = '1.0.31';
+const APP_VERSION = '1.0.32';
 
 
 const CONFIG = Object.freeze({
@@ -1040,6 +1040,7 @@ function rewriteWithGemini_(extracted) {
   output = stripTrackingUrlsFromPost_(output);
   output = normalizeProtectedMarkers_(output);
   output = normalizeTelegramSpacing_(output);
+  output = ensureImageMarkers_(ensureLinkMarkers_(output, extracted.links), extracted.images);
   assertFaithfulMarkerStructure_(extracted.text, output);
   (extracted.links || []).forEach(link => { output = removeDuplicateLinkLabel_(output, link); });
   if (output.length > settings.maxTelegramChars) {
@@ -1071,9 +1072,16 @@ function protectedMarkerSequence_(value) {
 function assertFaithfulMarkerStructure_(source, draft) {
   const expected = protectedMarkerSequence_(source);
   const actual = protectedMarkerSequence_(draft);
-  if (expected.length !== actual.length || expected.some((marker, index) => marker !== actual[index])) {
-    throw new Error('The AI changed the newsletter image/link order or duplicated/omitted a marker, so this preview was rejected. Nothing was sent or marked processed.');
-  }
+  if (expected.length === actual.length && expected.every((marker, index) => marker === actual[index])) return;
+  const missing = expected.filter(marker => !actual.includes(marker));
+  const unexpected = actual.filter(marker => !expected.includes(marker));
+  const repeated = [...new Set(actual.filter((marker, index) => actual.indexOf(marker) !== index))];
+  const parts = [];
+  if (missing.length) parts.push('missing ' + missing.join(', '));
+  if (unexpected.length) parts.push('not in the email ' + unexpected.join(', '));
+  if (repeated.length) parts.push('repeated ' + repeated.join(', '));
+  if (!parts.length) parts.push('in a different order: expected ' + expected.join(' ') + ', got ' + actual.join(' '));
+  throw new Error('Protected image and link markers did not match the email (' + parts.join('; ') + '). Nothing was sent or marked processed.');
 }
 
 function ensureImageMarkers_(post, images) {

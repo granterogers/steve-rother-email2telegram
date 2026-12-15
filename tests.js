@@ -92,8 +92,8 @@ const urlOnlyLink = { marker: '[[LINK_9]]', url: 'https://example.org', label: '
 assert.strictEqual(sandbox.expandLinkMarkers_('Visit [[LINK_9]]', [urlOnlyLink]), 'Visit https://example.org');
 assert.deepStrictEqual(Array.from(sandbox.protectedMarkerSequence_('A [[IMAGE_1]] B [[LINK_2]]')), ['[[IMAGE_1]]', '[[LINK_2]]']);
 assert.doesNotThrow(() => sandbox.assertFaithfulMarkerStructure_('[[IMAGE_1]] x [[LINK_1]]', 'copy [[IMAGE_1]] text [[LINK_1]]'));
-assert.throws(() => sandbox.assertFaithfulMarkerStructure_('[[IMAGE_1]] [[LINK_1]]', '[[LINK_1]] [[IMAGE_1]]'), /changed the newsletter image\/link order/);
-assert.throws(() => sandbox.assertFaithfulMarkerStructure_('[[IMAGE_1]] [[LINK_1]]', '[[IMAGE_1]] [[LINK_1]] [[LINK_1]]'), /duplicated\/omitted/);
+assert.throws(() => sandbox.assertFaithfulMarkerStructure_('[[IMAGE_1]] [[LINK_1]]', '[[LINK_1]] [[IMAGE_1]]'), /did not match the email/);
+assert.throws(() => sandbox.assertFaithfulMarkerStructure_('[[IMAGE_1]] [[LINK_1]]', '[[IMAGE_1]] [[LINK_1]] [[LINK_1]]'), /did not match the email/);
 const fallbackItems = sandbox.buildFallbackPublicationItems_(linkPost, imageAware.images, 3800, [editorialLink]);
 assert.deepStrictEqual(Array.from(fallbackItems, item => item.type), ['text', 'photo', 'text', 'photo', 'text']);
 assert.strictEqual(fallbackItems[0].text, 'Intro');
@@ -377,5 +377,10 @@ assert(substackCalls.filter(call => !call.url.includes('substack.com')).every(ca
 assert(!substackCalls.some(call => /publish|schedule/.test(call.url)), 'no publish or schedule request may be made');
 assert.throws(() => sandbox.substackRequest_({ publication: 'https://a.substack.com', cookie: 'x' }, '/drafts/1/publish', { method: 'post' }), /publishing is disabled/);
 assert.throws(() => sandbox.saveSubstackDraftFromPreview(Object.assign({ confirmPhrase: 'SAVE SUBSTACK DRAFT', previewSignature: 'stale' }, substackPreview)), /changed after generation/);
+
+// A rewrite that drops a link is repaired before the strict check; the link is back in place.
+const repairLinks = [{ marker: '[[LINK_1]]', url: 'https://steverother.org/a', label: 'Watch it here' }, { marker: '[[LINK_2]]', url: 'https://steverother.org/b', label: 'Sign up here' }];
+const repairedDraft = sandbox.ensureImageMarkers_(sandbox.ensureLinkMarkers_('Watch it here [[LINK_1]] then a sentence.', repairLinks), []);
+assert(repairedDraft.includes('[[LINK_1]]') && repairedDraft.includes('[[LINK_2]]'), 'missing link must be repaired: ' + repairedDraft);
 
 console.log('All local helper tests passed.');
