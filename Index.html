@@ -256,7 +256,7 @@
     const actions=document.createElement('div');actions.className='result-actions';
     const reset=document.createElement('button');reset.className='secondary';reset.textContent='Reset edits';reset.onclick=()=>{Object.assign(r,{proposedPost:r._original.proposedPost,images:JSON.parse(JSON.stringify(r._original.images)),previewSignature:r._originalSignature,_edited:false});renderPreviewResults()};actions.append(reset);
     const approve=document.createElement('button');approve.className='primary';approve.textContent=r.approved?'Approved ✓':'Approve this preview';approve.disabled=Boolean(r.approved);approve.onclick=()=>approvePreview(r,approve);actions.append(approve);
-    if(r.approved){const unapprove=document.createElement('button');unapprove.className='secondary';unapprove.textContent='Remove approval';unapprove.onclick=()=>removeApproval(r,unapprove);actions.append(unapprove)}
+    const unapprove=document.createElement('button');unapprove.className='secondary';unapprove.textContent='Remove approval';unapprove.disabled=!r.approved;unapprove.title=r.approved?'Remove the saved approval for this email':'Nothing is approved for this email yet';unapprove.onclick=()=>removeApproval(r,unapprove);actions.append(unapprove);
     const redo=document.createElement('button');redo.className='secondary';redo.textContent='Redo this preview';redo.onclick=()=>redoPreview(index,redo);actions.append(redo);
     const compare=document.createElement('div');compare.className='compare';
     const original=document.createElement('div');original.innerHTML='<h4>Original email <small>(faithful safe rendering)</small></h4><small>Colours, spacing, headings, images and button styling come from the real email. Links are disabled here to prevent tracking.</small>';

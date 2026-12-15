@@ -51,7 +51,7 @@ The original-email pane is a sandboxed rendering of the actual Gmail HTML (`sani
 
 ## Application version
 
-`APP_VERSION` in `Code.gs` is the application version (semantic `MAJOR.MINOR.PATCH`). It is shown beside the dashboard title and checked by `tests.js`. Increase it with every change: patch for fixes and small edits, minor for new features, major for breaking changes. The current version is **1.0.48**. Apps Script's own deployment number (for example Version 29) is separate.
+`APP_VERSION` in `Code.gs` is the application version (semantic `MAJOR.MINOR.PATCH`). It is shown beside the dashboard title and checked by `tests.js`. Increase it with every change: patch for fixes and small edits, minor for new features, major for breaking changes. The current version is **1.0.49**. Apps Script's own deployment number (for example Version 29) is separate.
 
 ## Resources
 
@@ -219,6 +219,7 @@ Every change bumps `APP_VERSION` and adds a line here.
 | 1.0.12 | Setup steps corrected: a non-admin bot can post and needs `/start@bot` to be seen. |
 | 1.0.13 | "Check what Telegram can see" read-only diagnostic. |
 | 1.0.14 | Version history added to the handover. |
+| 1.0.49 | Remove approval is always shown on each preview (disabled when nothing is approved), so it can be found.
 | 1.0.48 | Copy for Substack never copies a tracking address, even if one is in the preview text (`removeTrackingAddresses` in `Index.html`). Test added.
 | 1.0.47 | Copy for Substack rebuilt for a single paste. Each picture is given to Substack as its public https address when the server can fetch it as an image; a picture on a Google-hosted address is embedded only as a fallback (up to 2 MB); anything else is marked for manual adding. The HTML is minimal (paragraphs, line breaks, figures, bold, italic, links) with no styles, classes or empty paragraphs, and has a plain-text copy. The success message says how many pictures went in as public links, embedded, or missing. Test added to tests.js and to tools/verify/substack-paste.js. |
 | 1.0.23 | Failures now say which step failed, what the HTTP code means, how many attempts were made, the service's own message with keys and tokens removed, and that Gmail was not changed and nothing was sent to Telegram. |
