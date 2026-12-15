@@ -237,6 +237,8 @@ Each test run is saved as a folder under `feedback-local/` (not committed: AGENT
 
 ## Substack (draft-only)
 
-The send step has **Save previews as Substack drafts**. It creates unpublished drafts only. Nothing is published, scheduled or emailed to subscribers, and Gmail is not changed. The code refuses any publish or schedule request.
+The Substack card in the send step has **Copy for Substack**, which copies the first preview as formatted HTML for one paste into a new Substack post. The API draft function (saveSubstackDraftFromPreview) remains in the code but is not on the page.
+
+Original draft note: It creates unpublished drafts only. Nothing is published, scheduled or emailed to subscribers, and Gmail is not changed. The code refuses any publish or schedule request.
 
 Setup: in Connections, enter the publication address (for example https://yourname.substack.com) and the substack.sid session cookie from a signed-in browser. Both are stored in Script Properties. The cookie expires, so it may need replacing. The endpoints are unofficial (see docs/SUBSTACK_RESEARCH.md).
