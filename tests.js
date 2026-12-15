@@ -15,7 +15,8 @@ const sandbox = {
   Utilities: {
     DigestAlgorithm: { SHA_256: 'SHA_256' },
     computeDigest: (_algorithm, value) => Array.from(require('crypto').createHash('sha256').update(value).digest()),
-    base64EncodeWebSafe: bytes => Buffer.from(bytes).toString('base64url')
+    base64EncodeWebSafe: bytes => Buffer.from(bytes).toString('base64url'),
+    base64Encode: bytes => Buffer.from(bytes).toString('base64')
   }
 };
 vm.createContext(sandbox);
@@ -395,5 +396,42 @@ assert(sandbox.getSettings_().gmailQuery.startsWith('from:news@example.org '), '
 sandbox.saveDashboardSettings({ sender: 'mailmanager@kjbm.steverother.org' });
 assert.strictEqual(sandbox.getSettings_().sender, 'mailmanager@kjbm.steverother.org', 'choosing the default clears the stored choice');
 assert.throws(() => sandbox.saveDashboardSettings({ sender: 'not-an-address' }), /full email address/);
+
+// Copy for Substack: the pasted HTML keeps the email's order, uses one paragraph per paragraph, and
+// uses public picture addresses (data is only used where the server embedded a picture).
+const pageSource = fs.readFileSync(__dirname + '/Index.html', 'utf8');
+const builderStart = pageSource.indexOf('  function substackHtmlFromPreview(');
+const builderEnd = pageSource.indexOf('  function substackPlainFromPreview(');
+const builder = vm.runInContext('(function(){' + pageSource.slice(builderStart, builderEnd) + '; return substackHtmlFromPreview; })()', vm.createContext({}));
+const copyPreview = {
+  proposedPost: '[[IMAGE_1]]\n[[B]] Heading [[/B]]\nLine one\nLine two [[LINK_1]]\n\n[[IMAGE_2]]\n\nLast paragraph.',
+  images: [{ marker: '[[IMAGE_1]]', url: 'https://a.example/1.jpg', alt: 'one' }, { marker: '[[IMAGE_2]]', url: 'https://a.example/2.jpg' }],
+  links: [{ marker: '[[LINK_1]]', url: 'https://steverother.org/x', label: 'Book here' }]
+};
+const publicSources = { 'https://a.example/1.jpg': { mode: 'public', src: 'https://a.example/1.jpg' }, 'https://a.example/2.jpg': { mode: 'public', src: 'https://a.example/2.jpg' } };
+const copied = builder(copyPreview, publicSources);
+assert.deepStrictEqual([...copied.html.matchAll(/<img src="([^"]+)"/g)].map(m => m[1]), ['https://a.example/1.jpg', 'https://a.example/2.jpg'], 'pictures keep the email order');
+assert.strictEqual(copied.html, '<figure><img src="https://a.example/1.jpg" alt="one"></figure>\n<p><strong>Heading</strong><br>Line one<br>Line two <a href="https://steverother.org/x">Book here</a></p>\n<figure><img src="https://a.example/2.jpg" alt=""></figure>\n<p>Last paragraph.</p>', 'clean structure');
+assert(!/<p>\s*<\/p>/.test(copied.html), 'no empty paragraphs');
+assert(!/\sstyle=|\sclass=/.test(copied.html), 'no styles or classes');
+assert(!/data:/.test(copied.html), 'public addresses are used, not data');
+assert.strictEqual(JSON.stringify(copied.counts), JSON.stringify({ public: 2, embedded: 0, missing: 0 }));
+const missingCopy = builder(copyPreview, { 'https://a.example/1.jpg': { mode: 'missing', src: '' }, 'https://a.example/2.jpg': { mode: 'embedded', src: 'data:image/png;base64,AAAA' } });
+assert(missingCopy.html.includes('[Picture to add manually]'), 'a picture that could not be fetched is marked');
+assert(missingCopy.html.includes('src="data:image/png;base64,AAAA"') && missingCopy.counts.embedded === 1 && missingCopy.counts.missing === 1, 'an embedded picture is the only use of data');
+
+// The server decides how each picture is given to Substack: public, embedded, or missing.
+const pictureFetches = {};
+sandbox.UrlFetchApp = { fetch: url => {
+  if (url.includes('missing')) return { getResponseCode: () => 404, getHeaders: () => ({}), getBlob: () => ({ getBytes: () => [] }) };
+  const type = url.includes('googleusercontent') ? 'image/png' : 'image/jpeg';
+  return { getResponseCode: () => 200, getHeaders: () => ({ 'Content-Type': type }), getBlob: () => ({ getBytes: () => [1, 2, 3] }) };
+} };
+const sources = sandbox.pictureSourcesForCopy(['https://cdn.example.org/a.jpg', 'https://lh3.googleusercontent.com/x', 'https://cdn.example.org/missing.jpg', 'http://insecure.example.org/b.jpg']);
+assert.strictEqual(JSON.stringify(sources['https://cdn.example.org/a.jpg']), JSON.stringify({ mode: 'public', src: 'https://cdn.example.org/a.jpg' }), 'a public picture keeps its address');
+assert.strictEqual(sources['https://lh3.googleusercontent.com/x'].mode, 'embedded', 'a Google-proxied picture is embedded');
+assert(sources['https://lh3.googleusercontent.com/x'].src.startsWith('data:image/png;base64,'));
+assert.strictEqual(sources['https://cdn.example.org/missing.jpg'].mode, 'missing', 'a picture that cannot be fetched is missing');
+assert.strictEqual(sources['http://insecure.example.org/b.jpg'].mode, 'missing', 'only https pictures are used');
 
 console.log('All local helper tests passed.');

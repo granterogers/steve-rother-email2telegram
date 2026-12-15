@@ -126,38 +126,58 @@
   async function saveProductionTopic(btn){busy(btn,true,'Saving…');try{await saveTopicValue(document.getElementById('productionTopic').value)}catch(e){notify(e.message,true)}finally{busy(btn,false)}}
   function showChannel(name){document.getElementById('channelTelegram').hidden=name!=='telegram';document.getElementById('channelSubstack').hidden=name!=='substack';document.getElementById('pickTelegram').className=name==='telegram'?'primary':'secondary';document.getElementById('pickSubstack').className=name==='substack'?'primary':'secondary'}
   showChannel('telegram');
-  function substackHtmlFromPreview(r,pictures){
+  // Builds the clean HTML that Substack's editor accepts when pasted: one paragraph per paragraph,
+  // line breaks inside a paragraph as <br>, each picture as a figure between paragraphs, and
+  // bold, italic and links only. Pictures use the sources the server checked (public https
+  // addresses unless noted); a picture that could not be fetched is marked for manual adding.
+  function substackHtmlFromPreview(r,sources){
     const esc=s=>String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
     const images={};(r.images||[]).forEach(i=>{images[i.marker]=i});
     const links={};(r.links||[]).forEach(l=>{links[l.marker]=l});
-    const paragraphs=[];
-    String(r.proposedPost||'').replace(/\r/g,'').split(/\n{2,}/).map(b=>b.trim()).filter(Boolean).forEach(block=>{
-      block.split('\n').map(x=>x.trim()).filter(Boolean).forEach(line=>{
-        line.split(/(\[\[IMAGE_\d+\]\])/).filter(Boolean).forEach(part=>{
-          const image=images[part];
-          if(image){const src=pictures[image.url]||image.url;paragraphs.push('<p><img src="'+esc(src)+'" alt="'+esc(image.alt||'')+'"></p>');return}
-          let bold=false,italic=false,inner='';
-          part.split(/(\[\[LINK_\d+\]\]|\[\[\/?B\]\]|\[\[\/?I\]\])/).forEach(token=>{
-            if(!token)return;
-            if(token==='[[B]]'){bold=true;return}
-            if(token==='[[/B]]'){bold=false;return}
-            if(token==='[[I]]'){italic=true;return}
-            if(token==='[[/I]]'){italic=false;return}
-            const link=links[token];
-            const text=link?(link.label||'Link'):token;
-            if(!text.trim())return;
-            const lead=(text.match(/^\s*/)||[''])[0],trail=(text.match(/\s*$/)||[''])[0];
-            let core=esc(text.trim());
-            if(bold)core='<strong>'+core+'</strong>';
-            if(italic)core='<em>'+core+'</em>';
-            if(link)core='<a href="'+esc(link.url)+'">'+core+'</a>';
-            inner+=lead+core+trail;
-          });
-          if(inner.trim())paragraphs.push('<p>'+inner.trim()+'</p>');
+    const counts={public:0,embedded:0,missing:0};
+    const out=[];
+    const pictureBlock=image=>{
+      const source=(sources&&sources[image.url])||{mode:'missing',src:''};
+      counts[source.mode]=(counts[source.mode]||0)+1;
+      if(source.mode==='missing')return '<p><em>[Picture to add manually]</em></p>';
+      return '<figure><img src="'+esc(source.src)+'" alt="'+esc(image.alt||'')+'"></figure>';
+    };
+    const inlineHtml=part=>{
+      let bold=false,italic=false,html='';
+      part.split(/(\[\[LINK_\d+\]\]|\[\[\/?B\]\]|\[\[\/?I\]\])/).forEach(token=>{
+        if(!token)return;
+        if(token==='[[B]]'){bold=true;return}
+        if(token==='[[/B]]'){bold=false;return}
+        if(token==='[[I]]'){italic=true;return}
+        if(token==='[[/I]]'){italic=false;return}
+        const link=links[token];
+        const text=link?(link.label||'Link'):token;
+        if(!text.trim())return;
+        const lead=(text.match(/^\s*/)||[''])[0],trail=(text.match(/\s*$/)||[''])[0];
+        let core=esc(text.trim());
+        if(bold)core='<strong>'+core+'</strong>';
+        if(italic)core='<em>'+core+'</em>';
+        if(link)core='<a href="'+esc(link.url)+'">'+core+'</a>';
+        html+=lead+core+trail;
+      });
+      return html;
+    };
+    String(r.proposedPost||'').replace(/\r/g,'').split(/\n{2,}/).forEach(block=>{
+      let open=[];
+      const flush=()=>{const inner=open.join('').replace(/^(\s|<br>)+|(\s|<br>)+$/g,'');if(inner)out.push('<p>'+inner+'</p>');open=[]};
+      block.split('\n').forEach((line,index)=>{
+        if(!line.trim())return;
+        if(index>0&&open.length){open[open.length-1]=open[open.length-1].replace(/\s+$/,'');open.push('<br>')}
+        line.split(/(\[\[IMAGE_\d+\]\])/).forEach(part=>{
+          if(!part)return;
+          if(images[part]){flush();out.push(pictureBlock(images[part]));return}
+          const html=inlineHtml(part);
+          if(html)open.push(html);
         });
       });
+      flush();
     });
-    return paragraphs.join('\n');
+    return {html:out.join('\n'),counts:counts};
   }
   function substackPlainFromPreview(r){
     let text=String(r.proposedPost||'');
@@ -171,20 +191,21 @@
     busy(btn,true,'Preparing…');
     const box=document.getElementById('substackCopyBox');
     try{
-      const urls=(r.images||[]).map(i=>i.url);
-      const pictures=await call('previewImageDataForCopy',urls).catch(()=>({}));
-      const html=substackHtmlFromPreview(r,pictures||{});
+      const sources=await call('pictureSourcesForCopy',(r.images||[]).map(i=>i.url));
+      const built=substackHtmlFromPreview(r,sources||{});
+      const fragment='<html><body><!--StartFragment-->'+built.html+'<!--EndFragment--></body></html>';
       const plain=substackPlainFromPreview(r);
-      box.innerHTML=html;
-      const embedded=(r.images||[]).filter(i=>pictures&&pictures[i.url]).length;const total=(r.images||[]).length;const pictureNote=' Pictures embedded: '+embedded+' of '+total+(embedded<total?'. The others are pasted as links to the email, so check them.':'.');
-      const done='Copied. Open a new post in Substack and paste once (Ctrl+V or Cmd+V). Check the pictures and links after pasting.'+pictureNote;
+      box.innerHTML=built.html;
+      const c=built.counts;
+      const note=' Pictures: '+c.public+' linked publicly'+(c.embedded?', '+c.embedded+' embedded':'')+(c.missing?', '+c.missing+' missing (marked "Picture to add manually")':'')+'.';
+      const done='Copied "'+(r.subject||'newsletter')+'". Open a new Substack post and press Ctrl+V once.'+note;
       try{
-        await navigator.clipboard.write([new ClipboardItem({'text/html':new Blob([html],{type:'text/html'}),'text/plain':new Blob([plain],{type:'text/plain'})})]);
+        await navigator.clipboard.write([new ClipboardItem({'text/html':new Blob([fragment],{type:'text/html'}),'text/plain':new Blob([plain],{type:'text/plain'})})]);
         box.classList.add('hidden');
-        setSendStatus(done);
+        setSendStatus(done,c.missing>0);
       }catch(e){
         box.classList.remove('hidden');
-        setSendStatus('Automatic copy was blocked here. Click inside the box below, press Ctrl+A then Ctrl+C, and paste into Substack.',true);
+        setSendStatus('Automatic copy was blocked here. Click inside the box below, press Ctrl+A then Ctrl+C, and paste into Substack.'+note,true);
       }
     }catch(e){
       setSendStatus('Could not prepare the post: '+e.message,true);

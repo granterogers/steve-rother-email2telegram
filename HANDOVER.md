@@ -1,6 +1,6 @@
 # Full handover
 
-Updated: 28 October 2026
+Updated: 15 December 2026
 
 ## Can another coding agent continue from GitHub alone?
 
@@ -51,7 +51,7 @@ The original-email pane is a sandboxed rendering of the actual Gmail HTML (`sani
 
 ## Application version
 
-`APP_VERSION` in `Code.gs` is the application version (semantic `MAJOR.MINOR.PATCH`). It is shown beside the dashboard title and checked by `tests.js`. Increase it with every change: patch for fixes and small edits, minor for new features, major for breaking changes. The current version is **1.0.23**. Apps Script's own deployment number (for example Version 29) is separate.
+`APP_VERSION` in `Code.gs` is the application version (semantic `MAJOR.MINOR.PATCH`). It is shown beside the dashboard title and checked by `tests.js`. Increase it with every change: patch for fixes and small edits, minor for new features, major for breaking changes. The current version is **1.0.47**. Apps Script's own deployment number (for example Version 29) is separate.
 
 ## Resources
 
@@ -219,6 +219,7 @@ Every change bumps `APP_VERSION` and adds a line here.
 | 1.0.12 | Setup steps corrected: a non-admin bot can post and needs `/start@bot` to be seen. |
 | 1.0.13 | "Check what Telegram can see" read-only diagnostic. |
 | 1.0.14 | Version history added to the handover. |
+| 1.0.47 | Copy for Substack rebuilt for a single paste. Each picture is given to Substack as its public https address when the server can fetch it as an image; a picture on a Google-hosted address is embedded only as a fallback (up to 2 MB); anything else is marked for manual adding. The HTML is minimal (paragraphs, line breaks, figures, bold, italic, links) with no styles, classes or empty paragraphs, and has a plain-text copy. The success message says how many pictures went in as public links, embedded, or missing. Test added to tests.js and to tools/verify/substack-paste.js. |
 | 1.0.23 | Failures now say which step failed, what the HTTP code means, how many attempts were made, the service's own message with keys and tokens removed, and that Gmail was not changed and nothing was sent to Telegram. |
 | 1.0.22 | Fixed a bug that deleted the whole body of newsletters wrapped in Outlook reveal comments (`<!--[if !mso]>-->` ... `<!--<![endif]-->`). All button links in the sample newsletter are now kept. The postal footer lines are removed as boilerplate. |
 | 1.0.21 | Link tags are normalised before extraction, so spaces around =, single quotes, uppercase and unquoted href values all become links. |
@@ -250,6 +251,22 @@ The rewrite tries CONFIG.model first, then each name in CONFIG.fallbackModels. E
 
 
 ## Checks for the Substack copy
+
+### Manual check in a Substack draft (owner, after deployment)
+
+The automated checks cannot sign in to Substack, so this has not been tested in Substack's own editor. Do this in Chrome or Edge on Windows:
+
+1. Open the dashboard, make a preview, approve it, choose the Substack channel and press **Copy for Substack**.
+2. Read the message. It gives the number of pictures linked publicly, embedded and missing.
+3. Open a **new** post in Substack. Do not publish or schedule it.
+4. Click in the body and press Ctrl+V once.
+5. Check that every picture is present and in the same order as the email.
+6. Check paragraphs, bold, italic and link labels. Links must not show raw tracking addresses.
+7. Check that there are no empty paragraphs and no stray styled text.
+8. If a picture shows as broken or is missing, note which one and its position. Do not re-enable the draft function on the page.
+9. Delete the test draft.
+
+If pasting cannot be made reliable, say so plainly; the Substack draft API must not be put back on the page without the owner's approval.
 
 - `node tools/verify/substack-paste.js` (needs Playwright). Checks the copy and paste in a real browser.
 - `PM_MODULES=<folder>/node_modules node tools/verify/substack-mapping.js`, after `npm install prosemirror-model jsdom` in that folder. Checks the copied HTML maps onto ProseMirror nodes. The schema is an approximation of Substack's, and Substack's own editor has not been tested from here.

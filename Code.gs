@@ -3,7 +3,7 @@
  * Secrets belong in Apps Script Project Settings > Script properties.
  */
 // Bump with every change; shown in the dashboard header and checked by tests.js.
-const APP_VERSION = '1.0.46';
+const APP_VERSION = '1.0.47';
 
 
 const CONFIG = Object.freeze({
@@ -795,22 +795,45 @@ function senderAddressOf_(from) {
 
 // Fetches the newsletter's pictures so the Substack copy can carry them inside the clipboard.
 // Returns a map from picture address to an embedded data address; pictures that cannot be fetched are left out.
-function previewImageDataForCopy(urls) {
-  const list = (Array.isArray(urls) ? urls : []).filter(url => /^https:\/\//i.test(String(url))).slice(0, 12);
-  const pictures = {};
-  list.forEach(url => {
-    try {
-      const response = UrlFetchApp.fetch(url, { muteHttpExceptions: true });
-      if (response.getResponseCode() !== 200) return;
-      const blob = response.getBlob();
-      const bytes = blob.getBytes();
-      if (bytes.length > 2000000) return;
-      pictures[url] = 'data:' + (blob.getContentType() || 'image/jpeg') + ';base64,' + Utilities.base64Encode(bytes);
-    } catch (error) {
-      // A picture that cannot be fetched is skipped; the copy still carries the rest of the post.
+// For the Substack copy, each picture is given as a public https address that Substack can fetch.
+// A picture is 'public' when Google's servers can fetch it as an image without cookies. A picture
+// that is only reachable through a Google proxy is 'embedded' (its data goes into the copy, and the
+// owner is told). A picture that cannot be fetched at all is 'missing'.
+function pictureSourcesForCopy(urls) {
+  const sources = {};
+  (Array.isArray(urls) ? urls : []).slice(0, 12).forEach(url => {
+    const address = String(url || '');
+    if (sources[address]) return;
+    if (!/^https:\/\//i.test(address)) {
+      sources[address] = { mode: 'missing', src: '' };
+      return;
     }
+    const host = (address.match(/^https:\/\/([^/?#]+)/i) || [])[1] || '';
+    const proxied = /(^|\.)googleusercontent\.com$|(^|\.)google\.com$/i.test(host);
+    let response = null;
+    try {
+      response = UrlFetchApp.fetch(address, { muteHttpExceptions: true, followRedirects: true });
+    } catch (error) {
+      response = null;
+    }
+    const headers = response ? response.getHeaders() : {};
+    const type = String(headers['Content-Type'] || headers['content-type'] || '').toLowerCase();
+    if (!response || response.getResponseCode() !== 200 || type.indexOf('image/') !== 0) {
+      sources[address] = { mode: 'missing', src: '' };
+      return;
+    }
+    if (!proxied) {
+      sources[address] = { mode: 'public', src: address };
+      return;
+    }
+    const bytes = response.getBlob().getBytes();
+    if (bytes.length > 2000000) {
+      sources[address] = { mode: 'missing', src: '' };
+      return;
+    }
+    sources[address] = { mode: 'embedded', src: 'data:' + type + ';base64,' + Utilities.base64Encode(bytes) };
   });
-  return pictures;
+  return sources;
 }
 
 // Everything needed to see why a newsletter's links or text were kept or lost, in one

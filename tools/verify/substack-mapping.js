@@ -36,12 +36,12 @@ const sample = fs.readFileSync(path.join(repo, 'tools', 'telegram-preview', 'sam
 const ex = sandbox.htmlToImageAwareText_(sample, 8, 30, []);
 let post = sandbox.ensureLinkMarkers_(sandbox.ensureImageMarkers_(ex.text, ex.images), ex.links);
 const pic = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
-const pictures = {};
-ex.images.forEach(i => { pictures[i.url] = pic; });
+const sources = {};
+ex.images.forEach(i => { sources[i.url] = { mode: 'public', src: i.url }; });
 const page = fs.readFileSync(path.join(repo, 'Index.html'), 'utf8');
 const start = page.indexOf('  function substackHtmlFromPreview(');
 const end = page.indexOf('  function substackPlainFromPreview(');
-const html = new vm.Script(page.slice(start, end) + ';substackHtmlFromPreview').runInContext(vm.createContext({}))({ images: ex.images.map(i => ({ marker: i.marker, url: i.url, alt: i.alt })), links: ex.links, proposedPost: post }, pictures);
+const html = new vm.Script(page.slice(start, end) + ';substackHtmlFromPreview').runInContext(vm.createContext({}))({ images: ex.images.map(i => ({ marker: i.marker, url: i.url, alt: i.alt })), links: ex.links, proposedPost: post }, sources).html;
 const dom = new JSDOM('<body>' + html + '</body>');
 const doc = PMDOMParser.fromSchema(schema).parse(dom.window.document.body);
 let images = 0, links = 0, bold = 0, paragraphs = 0;
@@ -55,6 +55,8 @@ const check = (name, ok, detail) => { if (!ok) failures++; console.log((ok ? 'PA
 check('pictures become image nodes', images === ex.images.length, images + ' of ' + ex.images.length);
 check('links become link marks', links === ex.links.length, links + ' of ' + ex.links.length);
 check('bold becomes strong marks', bold >= 3, 'bold runs: ' + bold);
-check('text becomes paragraphs', paragraphs >= 5, 'paragraphs: ' + paragraphs);
+let emptyParagraphs = 0;
+doc.descendants(node => { if (node.type.name === 'paragraph' && node.content.size === 0) emptyParagraphs++; });
+check('text becomes paragraphs, with no empty ones', paragraphs >= 3 && emptyParagraphs === 0, 'paragraphs: ' + paragraphs + ', empty: ' + emptyParagraphs);
 console.log(failures ? failures + ' check(s) failed.' : 'The copied HTML maps onto the document format Substack uses.');
 process.exitCode = failures ? 1 : 0;

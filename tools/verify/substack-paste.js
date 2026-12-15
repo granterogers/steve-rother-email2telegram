@@ -19,15 +19,15 @@ const preview = { messageId: 'm1', subject: 'Sample', proposedPost: post, images
 preview.previewSignature = sandbox.signTestPreview_(preview);
 // Pictures: small PNG data so the page can embed them (stands in for the server fetch).
 const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
-const pictures = {};
-preview.images.forEach(i => { pictures[i.url] = 'data:image/png;base64,' + png; });
+const sources = {};
+preview.images.forEach(i => { sources[i.url] = { mode: 'public', src: i.url }; });
 
 // 2. The page, with a stand-in for the server calls.
 let pageSource = fs.readFileSync(path.join(repo, 'Index.html'), 'utf8').replace('<?= appVersion ?>', '1.0.45');
 const mockServer = `
 window.__mock = {
   getDashboardState: () => ({ settings: {}, status: { account: 'owner@example.org', geminiConfigured: true, telegramConfigured: true, destinationConfigured: true, substackConfigured: true, productionTopic: 0, liveMode: false, triggerInstalled: false, liveReason: '', scheduleReason: '', lastTestAt: '', lastTestSubject: '' }, lastTest: null }),
-  previewImageDataForCopy: () => (${JSON.stringify(pictures)}),
+  pictureSourcesForCopy: () => (${JSON.stringify(sources)}),
   getTelegramDestinationInfo: () => ({ title: 'Test group', type: 'group' })
 };
 function chain(handler) {
@@ -70,11 +70,13 @@ const server = http.createServer((req, res) => { res.setHeader('Content-Type', '
   await page.evaluate(() => { const box = document.createElement('div'); box.id = 'paste-target'; box.contentEditable = 'true'; box.style.cssText = 'position:fixed;top:0;left:0;width:800px;height:800px;background:#fff;color:#000;z-index:9999;overflow:auto'; document.body.appendChild(box); box.focus(); });
   await page.keyboard.press('Control+V');
   await page.waitForTimeout(800);
-  const pasted = await page.evaluate(() => { const box = document.getElementById('paste-target'); return { imgs: box.querySelectorAll('img').length, imgSrcData: [...box.querySelectorAll('img')].filter(i => i.src.startsWith('data:')).length, links: [...box.querySelectorAll('a')].map(a => ({ text: a.textContent, href: a.href })), strong: box.querySelectorAll('strong').length, text: box.innerText.slice(0, 400), html: box.innerHTML.length }; });
-  check('pictures arrive in the paste', pasted.imgs === preview.images.length, 'pictures pasted: ' + pasted.imgs + ' of ' + preview.images.length);
-  check('pictures arrive as embedded image data', pasted.imgSrcData === pasted.imgs, 'embedded: ' + pasted.imgSrcData);
+  const pasted = await page.evaluate(() => { const box = document.getElementById('paste-target'); return { pictures: [...box.querySelectorAll('img')].map(i => i.getAttribute('src')), empties: [...box.querySelectorAll('p')].filter(x => x.textContent.trim() === '' && !x.querySelector('img')).length, links: [...box.querySelectorAll('a')].map(a => ({ text: a.textContent, href: a.getAttribute('href') })), bold: box.querySelectorAll('strong').length, text: box.innerText, fragmentRaw: box.innerHTML }; });
+  const expectedOrder = preview.images.map(i => i.url);
+  check('pictures arrive in the email order', JSON.stringify(pasted.pictures) === JSON.stringify(expectedOrder), 'pasted ' + pasted.pictures.length + ' of ' + expectedOrder.length);
+  check('every picture is a public https address', pasted.pictures.every(src => /^https:\/\//.test(src)), pasted.pictures.join(' '));
+  check('no empty paragraphs are pasted', pasted.empties === 0, 'empty: ' + pasted.empties);
   check('links arrive with their labels', pasted.links.length === preview.links.length && pasted.links.every(l => l.text.trim().length > 0), JSON.stringify(pasted.links.map(l => l.text)));
-  check('bold text arrives', pasted.strong >= 3, 'bold: ' + pasted.strong);
+  check('bold text arrives', pasted.bold >= 3, 'bold: ' + pasted.bold);
   check('no tracking addresses shown as text', !/https?:\/\/email\.kjbm/.test(pasted.text), '');
   check('the page script raised no errors', errors.length === 0, errors.join(' | ').slice(0, 200));
   console.log('\nPasted text starts: ' + JSON.stringify(pasted.text.slice(0, 160)));
