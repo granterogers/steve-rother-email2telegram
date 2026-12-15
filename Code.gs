@@ -3,7 +3,7 @@
  * Secrets belong in Apps Script Project Settings > Script properties.
  */
 // Bump with every change; shown in the dashboard header and checked by tests.js.
-const APP_VERSION = '1.0.44';
+const APP_VERSION = '1.0.45';
 
 
 const CONFIG = Object.freeze({
@@ -200,6 +200,45 @@ function substackDocFromPost_(post, imageUrls, links) {
     });
   });
   return { type: 'doc', content: content };
+}
+
+// Builds a Google Doc from a preview, with its pictures stored inside the document. Copying the
+// document and pasting it into Substack carries the pictures as ordinary pasted pictures.
+function createSubstackSourceDoc(input) {
+  input = input || {};
+  const preview = { messageId: String(input.messageId || ''), proposedPost: String(input.proposedPost || ''), images: input.images || [], links: input.links || [] };
+  if (String(input.previewSignature || '') !== signTestPreview_(preview)) throw new Error('The preview changed after generation. Generate it again before making the document.');
+  const imageUrls = {};
+  preview.images.forEach(image => { imageUrls[image.marker] = image.url; });
+  const content = substackDocFromPost_(preview.proposedPost, imageUrls, preview.links).content;
+  const doc = DocumentApp.create('Substack copy: ' + String(input.title || 'Newsletter').slice(0, 120));
+  const body = doc.getBody();
+  let pictures = 0;
+  let missing = 0;
+  content.forEach(node => {
+    if (node.type === 'captionedImage') {
+      const response = UrlFetchApp.fetch(node.attrs.src, { muteHttpExceptions: true });
+      if (response.getResponseCode() === 200) {
+        body.appendImage(response.getBlob()).setWidth(560);
+        pictures++;
+      } else {
+        missing++;
+        body.appendParagraph('[A picture could not be fetched: ' + node.attrs.src.slice(0, 80) + ']');
+      }
+      return;
+    }
+    const paragraph = body.appendParagraph('');
+    (node.content || []).forEach(run => {
+      const text = paragraph.appendText(run.text);
+      (run.marks || []).forEach(mark => {
+        if (mark.type === 'strong') text.setBold(true);
+        if (mark.type === 'em') text.setItalic(true);
+        if (mark.type === 'link') text.setLinkUrl(mark.attrs.href);
+      });
+    });
+  });
+  doc.saveAndClose();
+  return { url: doc.getUrl(), pictures: pictures, missing: missing };
 }
 
 // Creates one unpublished Substack draft from a generated preview. Gmail is not modified.
