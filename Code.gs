@@ -3,7 +3,7 @@
  * Secrets belong in Apps Script Project Settings > Script properties.
  */
 // Bump with every change; shown in the dashboard header and checked by tests.js.
-const APP_VERSION = '1.0.34';
+const APP_VERSION = '1.0.35';
 
 
 const CONFIG = Object.freeze({
@@ -13,6 +13,8 @@ const CONFIG = Object.freeze({
   errorLabel: 'Espavo/Telegram-Error',
   gmailQuery: 'from:mailmanager@kjbm.steverother.org newer_than:180d -in:spam -in:trash',
   model: 'gemini-3.6-flash',
+  // Tried in order when the primary model is overloaded (503, 500, 502, 504, 429) or unavailable (404).
+  fallbackModels: ['gemini-3.8-flash', 'gemini-3.5-flash-lite', 'gemini-2.5-flash-lite'],
   maxSourceChars: 30000,
   maxTelegramChars: 3800,
   maxNewsletterImages: 8,
@@ -649,6 +651,7 @@ function processMessage_(message, options) {
   } catch (error) {
     throw stageError_('Rewriting with Gemini', error);
   }
+  extracted.assumptions.push('Rewritten by ' + lastRewriteModel_ + '.');
   const result = {
     status: options.testMode ? 'test_complete' : 'ready_to_publish',
     messageId: messageId,
@@ -998,11 +1001,14 @@ function removeBoilerplate_(text) {
   return out.join('\n').replace(/\n{3,}/g, '\n\n').trim();
 }
 
+// The model that produced the most recent rewrite (set by rewriteWithGemini_).
+let lastRewriteModel_ = '';
+
 function rewriteWithGemini_(extracted) {
   const settings = getSettings_();
   const props = PropertiesService.getScriptProperties();
   const key = requireProperty_(props, PROP.geminiKey);
-  const endpoint = 'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(settings.model) + ':generateContent?key=' + encodeURIComponent(key);
+  const models = [settings.model].concat((settings.fallbackModels || []).filter(model => model && model !== settings.model));
   const imageInstruction = extracted.images.length
     ? '\n\nIMAGE PLACEMENT RULES:\nThe cleaned source contains markers such as [[IMAGE_1]]. Preserve every image marker exactly once, unchanged, on its own line and place it between the rewritten paragraphs most closely related to that image. Do not describe or invent image contents.'
     : '';
@@ -1024,9 +1030,26 @@ function rewriteWithGemini_(extracted) {
       thinkingConfig: { thinkingLevel: 'MINIMAL' }
     }
   };
-  const response = fetchWithRetry_(endpoint, {
-    method: 'post', contentType: 'application/json', payload: JSON.stringify(payload), muteHttpExceptions: true
-  }, 'Gemini');
+  const tried = [];
+  let response = null;
+  for (let index = 0; index < models.length; index++) {
+    const model = models[index];
+    tried.push(model);
+    const endpoint = 'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent?key=' + encodeURIComponent(key);
+    try {
+      response = fetchWithRetry_(endpoint, {
+        method: 'post', contentType: 'application/json', payload: JSON.stringify(payload), muteHttpExceptions: true
+      }, 'Gemini');
+      lastRewriteModel_ = model;
+      break;
+    } catch (error) {
+      const tryNext = [404, 408, 429, 500, 502, 503, 504].includes(error.httpCode) && index < models.length - 1;
+      if (!tryNext) {
+        if (tried.length > 1) error.message += ' Models tried: ' + tried.join(', ') + '.';
+        throw error;
+      }
+    }
+  }
   const data = JSON.parse(response.getContentText());
   const candidate = (data.candidates || [])[0] || {};
   const text = (candidate.content || {}).parts;
@@ -1418,7 +1441,9 @@ function fetchWithRetry_(url, options, serviceName) {
     const code = response.getResponseCode();
     if (code >= 200 && code < 300) return response;
     if (attempt === settings.maxRetries || ![408, 429, 500, 502, 503, 504].includes(code)) {
-      throw new Error(describeHttpFailure_(serviceName, code, attempt, response.getContentText()));
+      const failure = new Error(describeHttpFailure_(serviceName, code, attempt, response.getContentText()));
+      failure.httpCode = code;
+      throw failure;
     }
     Utilities.sleep(Math.pow(2, attempt - 1) * 1000 + Math.floor(Math.random() * 300));
   }
@@ -1570,6 +1595,7 @@ function sanitizeSettings_(input) {
     errorLabel: String(input.errorLabel || defaults.errorLabel).trim(),
     gmailQuery: 'from:' + sender + ' newer_than:180d -in:spam -in:trash',
     model: String(input.model || defaults.model).trim(),
+    fallbackModels: defaults.fallbackModels,
     maxSourceChars: clamp_(Number(input.maxSourceChars), 2000, 50000, defaults.maxSourceChars),
     minimumSourceChars: clamp_(Number(input.minimumSourceChars), 100, 5000, 250),
     maxTelegramChars: clamp_(Number(input.maxTelegramChars), 1000, 4000, defaults.maxTelegramChars),

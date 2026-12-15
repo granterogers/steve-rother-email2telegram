@@ -242,3 +242,8 @@ The Substack card in the send step has **Copy for Substack**, which copies the f
 Original draft note: It creates unpublished drafts only. Nothing is published, scheduled or emailed to subscribers, and Gmail is not changed. The code refuses any publish or schedule request.
 
 Setup: in Connections, enter the publication address (for example https://yourname.substack.com) and the substack.sid session cookie from a signed-in browser. Both are stored in Script Properties. The cookie expires, so it may need replacing. The endpoints are unofficial (see docs/SUBSTACK_RESEARCH.md).
+
+
+## Model fallback
+
+The rewrite tries CONFIG.model first, then each name in CONFIG.fallbackModels. Each model gets the usual retries. The fallback names are not verified against the live API from here: a name that does not exist returns 404 and is skipped, and the error lists the models tried. All models share one Gemini key, so a daily quota exhausted on the account fails all of them; a second provider would need its own key.
