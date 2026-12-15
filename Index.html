@@ -103,7 +103,8 @@
         <div id="destinationChooserStatus" class="notice hidden" role="status" aria-live="polite"></div>
       </div>
       </div></div>
-      <div class="channel-card" id="channelSubstack"><h3>Substack</h3><p>Copies the whole post, with its bold text, links and pictures, so one paste fills a new Substack post. Nothing is published.</p><div class="actions"><button id="substackCopyBtn" class="primary" onclick="copyForSubstack(this)" disabled>Copy for Substack</button></div></div>
+      <div class="channel-card" id="channelSubstack"><h3>Substack</h3><p>Copies the whole post, with its bold text, links and pictures, so one paste fills a new Substack post. Nothing is published.</p><div id="substackCopyBox" class="notice hidden" contenteditable="true" style="background:#fff;color:#111;max-height:320px;overflow:auto;margin-top:12px;padding:12px;border-radius:10px"></div>
+      <div class="actions"><button id="substackCopyBtn" class="primary" onclick="copyForSubstack(this)" disabled>Copy for Substack</button></div></div>
       <div id="sendStatus" class="notice hidden" role="status" aria-live="polite"></div></div></div>
   </section>
   <div id="helpOverlay" class="help-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="helpTitle" onclick="if(event.target===this)closeHelp()"><div class="help-card"><div class="next-row"><button class="secondary" onclick="closeHelp()">Close</button></div><h2 id="helpTitle"></h2><div id="helpBody"></div></div></div>
@@ -126,7 +127,7 @@
   async function saveProductionTopic(btn){busy(btn,true,'Saving…');try{await saveTopicValue(document.getElementById('productionTopic').value)}catch(e){notify(e.message,true)}finally{busy(btn,false)}}
   function showChannel(name){document.getElementById('channelTelegram').hidden=name!=='telegram';document.getElementById('channelSubstack').hidden=name!=='substack';document.getElementById('pickTelegram').className=name==='telegram'?'primary':'secondary';document.getElementById('pickSubstack').className=name==='substack'?'primary':'secondary'}
   showChannel('telegram');
-  function substackHtmlFromPreview(r){
+  function substackHtmlFromPreview(r,pictures){
     const esc=s=>String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
     const images={};(r.images||[]).forEach(i=>{images[i.marker]=i});
     const links={};(r.links||[]).forEach(l=>{links[l.marker]=l});
@@ -135,7 +136,7 @@
       block.split('\n').map(x=>x.trim()).filter(Boolean).forEach(line=>{
         line.split(/(\[\[IMAGE_\d+\]\])/).filter(Boolean).forEach(part=>{
           const image=images[part];
-          if(image){paragraphs.push('<p><img src="'+esc(image.url)+'" alt="'+esc(image.alt||'')+'"></p>');return}
+          if(image){const src=pictures[image.url]||image.url;paragraphs.push('<p><img src="'+esc(src)+'" alt="'+esc(image.alt||'')+'"></p>');return}
           let bold=false,italic=false,inner='';
           part.split(/(\[\[LINK_\d+\]\]|\[\[\/?B\]\]|\[\[\/?I\]\])/).forEach(token=>{
             if(!token)return;
@@ -144,15 +145,14 @@
             if(token==='[[I]]'){italic=true;return}
             if(token==='[[/I]]'){italic=false;return}
             const link=links[token];
-            let piece=esc(link?(link.label||link.url):token);
-            if(!piece.trim())return;
-            const lead=(piece.match(/^\s*/)||[''])[0],trail=(piece.match(/\s*$/)||[''])[0];
-            let core=piece.trim();
+            const text=link?(link.label||'Link'):token;
+            if(!text.trim())return;
+            const lead=(text.match(/^\s*/)||[''])[0],trail=(text.match(/\s*$/)||[''])[0];
+            let core=esc(text.trim());
             if(bold)core='<strong>'+core+'</strong>';
             if(italic)core='<em>'+core+'</em>';
             if(link)core='<a href="'+esc(link.url)+'">'+core+'</a>';
-            piece=lead+core+trail;
-            inner+=piece;
+            inner+=lead+core+trail;
           });
           if(inner.trim())paragraphs.push('<p>'+inner.trim()+'</p>');
         });
@@ -163,28 +163,32 @@
   function substackPlainFromPreview(r){
     let text=String(r.proposedPost||'');
     (r.images||[]).forEach(i=>{text=text.split(i.marker).join('')});
-    (r.links||[]).forEach(l=>{text=text.split(l.marker).join((l.label||'')+' ('+l.url+')')});
+    (r.links||[]).forEach(l=>{text=text.split(l.marker).join(l.label||'')});
     return text.replace(/\[\[\/?[BI]\]\]/g,'').replace(/\n{3,}/g,'\n\n').trim();
   }
   async function copyForSubstack(btn){
     if(!testPreviews.length){setSendStatus('Create a preview first.',true);return}
     const r=testPreviews[0];
-    const html=substackHtmlFromPreview(r);
-    const plain=substackPlainFromPreview(r);
-    const done='Copied. Open a new post in Substack and paste once (Ctrl+V or Cmd+V). Check the pictures and links after pasting.';
+    busy(btn,true,'Preparing…');
+    const box=document.getElementById('substackCopyBox');
     try{
-      await navigator.clipboard.write([new ClipboardItem({'text/html':new Blob([html],{type:'text/html'}),'text/plain':new Blob([plain],{type:'text/plain'})})]);
-      setSendStatus(done);
+      const urls=(r.images||[]).map(i=>i.url);
+      const pictures=await call('previewImageDataForCopy',urls).catch(()=>({}));
+      const html=substackHtmlFromPreview(r,pictures||{});
+      const plain=substackPlainFromPreview(r);
+      box.innerHTML=html;
+      const done='Copied. Open a new post in Substack and paste once (Ctrl+V or Cmd+V). Check the pictures and links after pasting.';
+      try{
+        await navigator.clipboard.write([new ClipboardItem({'text/html':new Blob([html],{type:'text/html'}),'text/plain':new Blob([plain],{type:'text/plain'})})]);
+        box.classList.add('hidden');
+        setSendStatus(done);
+      }catch(e){
+        box.classList.remove('hidden');
+        setSendStatus('Automatic copy was blocked here. Click inside the box below, press Ctrl+A then Ctrl+C, and paste into Substack.',true);
+      }
     }catch(e){
-      const box=document.createElement('div');
-      box.contentEditable='true';box.style.position='fixed';box.style.left='-10000px';
-      box.innerHTML=html;document.body.appendChild(box);
-      const range=document.createRange();range.selectNodeContents(box);
-      const selection=window.getSelection();selection.removeAllRanges();selection.addRange(range);
-      const ok=document.execCommand('copy');
-      selection.removeAllRanges();box.remove();
-      setSendStatus(ok?done:'The browser blocked copying. Select the preview text and copy it by hand.',!ok);
-    }
+      setSendStatus('Could not prepare the post: '+e.message,true);
+    }finally{busy(btn,false)}
   }
 
   async function saveConnections(btn){busy(btn,true,'Saving…');try{await call('saveDashboardSettings',settings());await call('saveDashboardSecrets',{geminiKey:geminiKey.value,telegramToken:telegramToken.value,substackPublicationUrl:substackPublicationUrl.value,substackCookie:substackCookie.value});substackCookie.value='';geminiKey.value='';telegramToken.value='';render(await call('getDashboardState'));notify('Connection settings saved securely.')}catch(e){notify(e.message,true)}finally{busy(btn,false)}}

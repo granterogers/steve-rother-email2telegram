@@ -3,7 +3,7 @@
  * Secrets belong in Apps Script Project Settings > Script properties.
  */
 // Bump with every change; shown in the dashboard header and checked by tests.js.
-const APP_VERSION = '1.0.39';
+const APP_VERSION = '1.0.40';
 
 
 const CONFIG = Object.freeze({
@@ -718,6 +718,26 @@ function isNewsletter_(message) {
 function senderAddressOf_(from) {
   const angled = String(from || '').match(/<([^>]+)>/);
   return (angled ? angled[1] : String(from || '')).trim().toLowerCase();
+}
+
+// Fetches the newsletter's pictures so the Substack copy can carry them inside the clipboard.
+// Returns a map from picture address to an embedded data address; pictures that cannot be fetched are left out.
+function previewImageDataForCopy(urls) {
+  const list = (Array.isArray(urls) ? urls : []).filter(url => /^https:\/\//i.test(String(url))).slice(0, 12);
+  const pictures = {};
+  list.forEach(url => {
+    try {
+      const response = UrlFetchApp.fetch(url, { muteHttpExceptions: true });
+      if (response.getResponseCode() !== 200) return;
+      const blob = response.getBlob();
+      const bytes = blob.getBytes();
+      if (bytes.length > 2000000) return;
+      pictures[url] = 'data:' + (blob.getContentType() || 'image/jpeg') + ';base64,' + Utilities.base64Encode(bytes);
+    } catch (error) {
+      // A picture that cannot be fetched is skipped; the copy still carries the rest of the post.
+    }
+  });
+  return pictures;
 }
 
 // Everything needed to see why a newsletter's links or text were kept or lost, in one
