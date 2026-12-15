@@ -3,7 +3,7 @@
  * Secrets belong in Apps Script Project Settings > Script properties.
  */
 // Bump with every change; shown in the dashboard header and checked by tests.js.
-const APP_VERSION = '1.0.36';
+const APP_VERSION = '1.0.37';
 
 
 const CONFIG = Object.freeze({
@@ -635,6 +635,7 @@ function processMessageById_(messageId, options) {
 }
 
 function processMessage_(message, options) {
+  const processStarted = Date.now();
   const messageId = message.getId();
   const props = PropertiesService.getScriptProperties();
   if (!options.testMode && props.getProperty(PROP.liveMode) !== 'true') {
@@ -660,7 +661,8 @@ function processMessage_(message, options) {
   } catch (error) {
     throw stageError_('Rewriting with Gemini', error);
   }
-  extracted.assumptions.push('Rewritten by ' + lastRewriteModel_ + '.');
+  extracted.assumptions.push('Rewritten by ' + lastRewriteModel_ + '. Attempts: ' + lastRewriteTrail_ + '.');
+  extracted.assumptions.push('Email read and cleaned in ' + ((Date.now() - processStarted) / 1000).toFixed(1) + 's before the rewrite.');
   const result = {
     status: options.testMode ? 'test_complete' : 'ready_to_publish',
     messageId: messageId,
@@ -1010,8 +1012,9 @@ function removeBoilerplate_(text) {
   return out.join('\n').replace(/\n{3,}/g, '\n\n').trim();
 }
 
-// The model that produced the most recent rewrite (set by rewriteWithGemini_).
+// The model that produced the most recent rewrite, and how each attempt went (set by rewriteWithGemini_).
 let lastRewriteModel_ = '';
+let lastRewriteTrail_ = '';
 
 function rewriteWithGemini_(extracted) {
   const settings = getSettings_();
@@ -1039,26 +1042,31 @@ function rewriteWithGemini_(extracted) {
       thinkingConfig: { thinkingLevel: 'MINIMAL' }
     }
   };
-  const tried = [];
+  // One attempt per model, then the next model. Waiting and retrying the same busy model made previews very slow.
+  const attempts = [];
   let response = null;
   for (let index = 0; index < models.length; index++) {
     const model = models[index];
-    tried.push(model);
+    const started = Date.now();
     const endpoint = 'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent?key=' + encodeURIComponent(key);
-    try {
-      response = fetchWithRetry_(endpoint, {
-        method: 'post', contentType: 'application/json', payload: JSON.stringify(payload), muteHttpExceptions: true
-      }, 'Gemini');
+    const attempt = UrlFetchApp.fetch(endpoint, { method: 'post', contentType: 'application/json', payload: JSON.stringify(payload), muteHttpExceptions: true });
+    const code = attempt.getResponseCode();
+    const seconds = ((Date.now() - started) / 1000).toFixed(1);
+    const succeeded = code >= 200 && code < 300;
+    attempts.push(model + ' ' + (succeeded ? 'answered' : 'HTTP ' + code) + ' in ' + seconds + 's');
+    if (succeeded) {
+      response = attempt;
       lastRewriteModel_ = model;
       break;
-    } catch (error) {
-      const tryNext = [404, 408, 429, 500, 502, 503, 504].includes(error.httpCode) && index < models.length - 1;
-      if (!tryNext) {
-        if (tried.length > 1) error.message += ' Models tried: ' + tried.join(', ') + '.';
-        throw error;
-      }
+    }
+    const tryNext = [404, 408, 429, 500, 502, 503, 504].includes(code) && index < models.length - 1;
+    if (!tryNext) {
+      const failure = new Error(describeHttpFailure_('Gemini', code, 1, attempt.getContentText()) + ' Attempts: ' + attempts.join('; ') + '.');
+      failure.httpCode = code;
+      throw failure;
     }
   }
+  lastRewriteTrail_ = attempts.join('; ');
   const data = JSON.parse(response.getContentText());
   const candidate = (data.candidates || [])[0] || {};
   const text = (candidate.content || {}).parts;
