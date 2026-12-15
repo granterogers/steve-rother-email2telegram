@@ -247,3 +247,9 @@ Setup: in Connections, enter the publication address (for example https://yourna
 ## Model fallback
 
 The rewrite tries CONFIG.model first, then each name in CONFIG.fallbackModels. Each model gets the usual retries. The fallback names are not verified against the live API from here: a name that does not exist returns 404 and is skipped, and the error lists the models tried. All models share one Gemini key, so a daily quota exhausted on the account fails all of them; a second provider would need its own key.
+
+
+## Checks for the Substack copy
+
+- `node tools/verify/substack-paste.js` (needs Playwright). Checks the copy and paste in a real browser.
+- `PM_MODULES=<folder>/node_modules node tools/verify/substack-mapping.js`, after `npm install prosemirror-model jsdom` in that folder. Checks the copied HTML maps onto ProseMirror nodes. The schema is an approximation of Substack's, and Substack's own editor has not been tested from here.
