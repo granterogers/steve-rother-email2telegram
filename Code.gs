@@ -3,7 +3,7 @@
  * Secrets belong in Apps Script Project Settings > Script properties.
  */
 // Bump with every change; shown in the dashboard header and checked by tests.js.
-const APP_VERSION = '1.0.41';
+const APP_VERSION = '1.0.42';
 
 
 const CONFIG = Object.freeze({
@@ -234,6 +234,67 @@ function runDashboardDryTest() {
   return result;
 }
 
+// Approved rewrites are kept per Gmail message, in Script Properties, split into chunks because a
+// property holds at most about 9 KB. An approved rewrite is reused only while the email text and the
+// rewrite settings are unchanged, so an edited email or new settings always get a fresh rewrite.
+const APPROVED_CHUNK_ = 8000;
+
+function approvedSourceHash_(sourceText, settings) {
+  return digest_([sourceText, settings.rewritePrompt, settings.model, settings.maxTelegramChars, settings.postPrefix, settings.postSuffix].join('|'));
+}
+
+function clearApproved_(messageId) {
+  const props = PropertiesService.getScriptProperties();
+  const count = Number(props.getProperty('APPROVED_' + messageId) || 0);
+  for (let index = 0; index < count; index++) props.deleteProperty('APPROVED_' + messageId + '_' + index);
+  props.deleteProperty('APPROVED_' + messageId);
+}
+
+function writeApproved_(messageId, value) {
+  const props = PropertiesService.getScriptProperties();
+  clearApproved_(messageId);
+  const text = JSON.stringify(value);
+  const parts = [];
+  for (let start = 0; start < text.length; start += APPROVED_CHUNK_) parts.push(text.slice(start, start + APPROVED_CHUNK_));
+  parts.forEach((part, index) => props.setProperty('APPROVED_' + messageId + '_' + index, part));
+  props.setProperty('APPROVED_' + messageId, String(parts.length));
+}
+
+function readApproved_(messageId) {
+  const props = PropertiesService.getScriptProperties();
+  const count = Number(props.getProperty('APPROVED_' + messageId) || 0);
+  if (!count) return null;
+  let text = '';
+  for (let index = 0; index < count; index++) {
+    const part = props.getProperty('APPROVED_' + messageId + '_' + index);
+    if (part === null) return null;
+    text += part;
+  }
+  return parseJson_(text);
+}
+
+// Dashboard: keeps the preview's rewrite so the same email goes straight to sending next time.
+function approveDashboardPreview(input) {
+  input = input || {};
+  const preview = { messageId: String(input.messageId || ''), proposedPost: String(input.proposedPost || ''), images: input.images || [], links: input.links || [] };
+  if (String(input.previewSignature || '') !== signTestPreview_(preview)) throw new Error('The preview changed after it was generated. Generate it again before approving.');
+  const message = GmailApp.getMessageById(preview.messageId);
+  if (!message) throw new Error('Gmail message not found.');
+  if (!isNewsletter_(message)) throw new Error('This message is not a verified newsletter.');
+  const settings = getSettings_();
+  const extracted = extractNewsletter_(message);
+  assertFaithfulMarkerStructure_(extracted.text, preview.proposedPost);
+  const approvedAt = new Date().toISOString();
+  writeApproved_(preview.messageId, { sourceHash: approvedSourceHash_(extracted.text, settings), proposedPost: preview.proposedPost, subject: message.getSubject(), approvedAt: approvedAt });
+  return { approved: true, approvedAt: approvedAt };
+}
+
+// Dashboard: removes an approval, so the next preview of this email is a fresh rewrite.
+function removeApprovedPreview(messageId) {
+  clearApproved_(String(messageId || ''));
+  return { approved: false };
+}
+
 function scanInboxForNewsletters() {
   const settings = getSettings_();
   // The interactive tester deliberately scans only mail that is currently in
@@ -250,7 +311,8 @@ function scanInboxForNewsletters() {
       subject: message.getSubject(),
       from: message.getFrom(),
       receivedAt: message.getDate().toISOString(),
-      processed: isProcessed_(message.getId())
+      processed: isProcessed_(message.getId()),
+      approved: Boolean(readApproved_(message.getId()))
     });
   }));
   results.sort((a, b) => new Date(b.receivedAt).getTime() - new Date(a.receivedAt).getTime());
@@ -655,13 +717,22 @@ function processMessage_(message, options) {
   } catch (error) {
     throw stageError_('Reading and cleaning the email', error);
   }
+  const settings = getSettings_();
+  const sourceHash = approvedSourceHash_(extracted.text, settings);
+  const approved = readApproved_(messageId);
+  const reusable = Boolean(approved && approved.sourceHash === sourceHash);
   let proposedPost;
-  try {
-    proposedPost = rewriteWithGemini_(extracted);
-  } catch (error) {
-    throw stageError_('Rewriting with Gemini', error);
+  if (reusable) {
+    proposedPost = approved.proposedPost;
+    extracted.assumptions.push('Reused the rewrite you approved on ' + String(approved.approvedAt).slice(0, 10) + '. Gemini was not called.');
+  } else {
+    try {
+      proposedPost = rewriteWithGemini_(extracted);
+    } catch (error) {
+      throw stageError_('Rewriting with Gemini', error);
+    }
+    extracted.assumptions.push('Rewritten by ' + lastRewriteModel_ + '. Attempts: ' + lastRewriteTrail_ + '.');
   }
-  extracted.assumptions.push('Rewritten by ' + lastRewriteModel_ + '. Attempts: ' + lastRewriteTrail_ + '.');
   extracted.assumptions.push('Email read and cleaned in ' + ((Date.now() - processStarted) / 1000).toFixed(1) + 's before the rewrite.');
   const result = {
     status: options.testMode ? 'test_complete' : 'ready_to_publish',
@@ -676,7 +747,9 @@ function processMessage_(message, options) {
     links: extracted.links,
     originalHtmlPreview: extracted.originalHtmlPreview || '',
     cleanedSourcePreview: extracted.text.slice(0, 8000),
-    proposedPost: proposedPost
+    proposedPost: proposedPost,
+    approved: reusable,
+    approvedAt: reusable ? approved.approvedAt : ''
   };
 
   if (options.testMode) return result;
