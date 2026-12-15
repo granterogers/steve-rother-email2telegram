@@ -3,7 +3,7 @@
  * Secrets belong in Apps Script Project Settings > Script properties.
  */
 // Bump with every change; shown in the dashboard header and checked by tests.js.
-const APP_VERSION = '1.0.32';
+const APP_VERSION = '1.0.33';
 
 
 const CONFIG = Object.freeze({
@@ -1040,7 +1040,8 @@ function rewriteWithGemini_(extracted) {
   output = stripTrackingUrlsFromPost_(output);
   output = normalizeProtectedMarkers_(output);
   output = normalizeTelegramSpacing_(output);
-  output = ensureImageMarkers_(ensureLinkMarkers_(output, extracted.links), extracted.images);
+  output = repairProtectedMarkers_(output, extracted.text, extracted.links, extracted.images);
+  output = repairProtectedMarkers_(ensureImageMarkers_(output, extracted.images), extracted.text, extracted.links, extracted.images);
   assertFaithfulMarkerStructure_(extracted.text, output);
   (extracted.links || []).forEach(link => { output = removeDuplicateLinkLabel_(output, link); });
   if (output.length > settings.maxTelegramChars) {
@@ -1069,9 +1070,14 @@ function protectedMarkerSequence_(value) {
   return normalizeProtectedMarkers_(value).match(/\[\[(?:IMAGE|LINK)_\d+\]\]|\[\[\/?(?:B|I)\]\]/g) || [];
 }
 
+// Images and links are the protected markers. Bold and italic markers are style and may legitimately change.
+function imageAndLinkSequence_(value) {
+  return protectedMarkerSequence_(value).filter(marker => /^\[\[(?:IMAGE|LINK)_/.test(marker));
+}
+
 function assertFaithfulMarkerStructure_(source, draft) {
-  const expected = protectedMarkerSequence_(source);
-  const actual = protectedMarkerSequence_(draft);
+  const expected = imageAndLinkSequence_(source);
+  const actual = imageAndLinkSequence_(draft);
   if (expected.length === actual.length && expected.every((marker, index) => marker === actual[index])) return;
   const missing = expected.filter(marker => !actual.includes(marker));
   const unexpected = actual.filter(marker => !expected.includes(marker));
@@ -1082,6 +1088,37 @@ function assertFaithfulMarkerStructure_(source, draft) {
   if (repeated.length) parts.push('repeated ' + repeated.join(', '));
   if (!parts.length) parts.push('in a different order: expected ' + expected.join(' ') + ', got ' + actual.join(' '));
   throw new Error('Protected image and link markers did not match the email (' + parts.join('; ') + '). Nothing was sent or marked processed.');
+}
+
+// Puts back images and links the rewrite dropped, and removes repeats, so the order matches the email.
+function repairProtectedMarkers_(draft, source, links, images) {
+  const expected = imageAndLinkSequence_(source);
+  let output = normalizeProtectedMarkers_(String(draft || ''));
+  const seen = {};
+  output = output.replace(/\[\[(?:IMAGE|LINK)_\d+\]\]/g, marker => {
+    if (seen[marker]) return '';
+    seen[marker] = true;
+    return marker;
+  });
+  // A run of images at the very end is a pile-up: take them off and place them by their neighbours below.
+  const pileUp = output.match(/(?:\s*\[\[IMAGE_\d+\]\]\s*)+$/);
+  if (pileUp) output = output.slice(0, pileUp.index);
+  expected.forEach((marker, index) => {
+    if (output.includes(marker)) return;
+    const isImage = marker.indexOf('[[IMAGE_') === 0;
+    const before = expected.slice(0, index).reverse().find(item => output.includes(item));
+    const after = expected.slice(index + 1).find(item => output.includes(item));
+    if (before) {
+      const at = output.indexOf(before) + before.length;
+      output = output.slice(0, at) + (isImage ? '\n' + marker + '\n' : ' ' + marker) + output.slice(at);
+    } else if (after) {
+      const at = output.indexOf(after);
+      output = output.slice(0, at) + marker + (isImage ? '\n' : ' ') + output.slice(at);
+    } else {
+      output = output.trim() + (isImage ? '\n\n' : ' ') + marker;
+    }
+  });
+  return output.replace(/[ \t]{2,}/g, ' ').replace(/ *\n */g, '\n').trim();
 }
 
 function ensureImageMarkers_(post, images) {
