@@ -3,15 +3,17 @@
  * Secrets belong in Apps Script Project Settings > Script properties.
  */
 // Bump with every change; shown in the dashboard header and checked by tests.js.
-const APP_VERSION = '1.0.50';
+const APP_VERSION = '1.0.51';
 
 
 const CONFIG = Object.freeze({
   sender: 'mailmanager@kjbm.steverother.org',
+  // Every address accepted as a newsletter source (exact match on the From address). The first is the primary sender.
+  senders: ['mailmanager@kjbm.steverother.org', 'steverother@substack.com'],
   testMessageId: '',
   processedLabel: 'Espavo/Telegram-Processed',
   errorLabel: 'Espavo/Telegram-Error',
-  gmailQuery: 'from:mailmanager@kjbm.steverother.org newer_than:180d -in:spam -in:trash',
+  gmailQuery: '(from:mailmanager@kjbm.steverother.org OR from:steverother@substack.com) newer_than:180d -in:spam -in:trash',
   model: 'gemini-3.6-flash',
   // Tried in order when the primary model is overloaded (503, 500, 502, 504, 429) or unavailable (404).
   fallbackModels: ['gemini-3.8-flash', 'gemini-3.5-flash-lite', 'gemini-2.5-flash-lite'],
@@ -772,7 +774,7 @@ function newsletterChecks_(message) {
   const orgDomain = senderDomain.split('.').slice(-2).join('.');
   const dkimDomains = [senderDomain, orgDomain].filter((value, index, all) => all.indexOf(value) === index).map(escapeRegex_).join('|');
   return {
-    sender: senderAddressOf_(from) === String(settings.sender).toLowerCase(),
+    sender: (settings.senders || [settings.sender]).map(a => String(a).toLowerCase()).indexOf(senderAddressOf_(from)) !== -1,
     bulkPrecedence: /^precedence:\s*bulk\s*$/im.test(headerText),
     unsubscribeHeader: /^list-unsubscribe:/im.test(headerText),
     mailerLiteFeedback: /^feedback-id:.*mailerlite/im.test(headerText),
@@ -1719,9 +1721,18 @@ function getSettings_() {
   const chosen = String(props.getProperty(PROP.newsletterSender) || '').trim().toLowerCase();
   if (chosen) {
     settings.sender = chosen;
-    settings.gmailQuery = 'from:' + chosen + ' newer_than:180d -in:spam -in:trash';
+    settings.senders = uniqueSenders_([chosen].concat(CONFIG.senders));
+    settings.gmailQuery = gmailQueryFor_(settings.senders);
   }
   return settings;
+}
+
+function uniqueSenders_(list) {
+  return list.map(a => String(a).trim().toLowerCase()).filter((a, i, all) => a && all.indexOf(a) === i);
+}
+
+function gmailQueryFor_(senders) {
+  return '(' + senders.map(a => 'from:' + a).join(' OR ') + ') newer_than:180d -in:spam -in:trash';
 }
 
 function sanitizeSettings_(input) {
@@ -1731,9 +1742,10 @@ function sanitizeSettings_(input) {
   const triggerMinutes = 1440;
   return {
     sender: sender,
+    senders: uniqueSenders_(CONFIG.senders),
     processedLabel: String(input.processedLabel || defaults.processedLabel).trim(),
     errorLabel: String(input.errorLabel || defaults.errorLabel).trim(),
-    gmailQuery: 'from:' + sender + ' newer_than:180d -in:spam -in:trash',
+    gmailQuery: gmailQueryFor_(uniqueSenders_(CONFIG.senders)),
     model: String(input.model || defaults.model).trim(),
     fallbackModels: defaults.fallbackModels,
     maxSourceChars: clamp_(Number(input.maxSourceChars), 2000, 50000, defaults.maxSourceChars),

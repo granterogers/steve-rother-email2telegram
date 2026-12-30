@@ -51,7 +51,7 @@ The original-email pane is a sandboxed rendering of the actual Gmail HTML (`sani
 
 ## Application version
 
-`APP_VERSION` in `Code.gs` is the application version (semantic `MAJOR.MINOR.PATCH`). It is shown beside the dashboard title and checked by `tests.js`. Increase it with every change: patch for fixes and small edits, minor for new features, major for breaking changes. The current version is **1.0.50**. Apps Script's own deployment number (for example Version 29) is separate.
+`APP_VERSION` in `Code.gs` is the application version (semantic `MAJOR.MINOR.PATCH`). It is shown beside the dashboard title and checked by `tests.js`. Increase it with every change: patch for fixes and small edits, minor for new features, major for breaking changes. The current version is **1.0.51**. Apps Script's own deployment number (for example Version 29) is separate.
 
 ## Resources
 
@@ -75,7 +75,7 @@ flowchart TD
 
 1. A once-daily Apps Script trigger calls `scheduledRun` around 9am London time when enabled.
 2. Gmail candidates come from a narrow sender query.
-3. `isNewsletter_` matches only the exact sender address (`mailmanager@kjbm.steverother.org`). Owner decision in version 1.0.17. The bulk-newsletter header checks in `newsletterChecks_` are reported for diagnosis only.
+3. `isNewsletter_` matches only an exact From address in `CONFIG.senders`: `mailmanager@kjbm.steverother.org` (owner decision in version 1.0.17) and `steverother@substack.com` (added by the owner in version 1.0.51). The bulk-newsletter header checks in `newsletterChecks_` are reported for diagnosis only.
 4. The extractor removes boilerplate and trackers while retaining meaningful images and editorial links in source order.
 5. Images and links become protected markers before the cleaned text is sent to Gemini.
 6. Gemini rewrites within a bounded prompt/output budget.
@@ -219,6 +219,7 @@ Every change bumps `APP_VERSION` and adds a line here.
 | 1.0.12 | Setup steps corrected: a non-admin bot can post and needs `/start@bot` to be seen. |
 | 1.0.13 | "Check what Telegram can see" read-only diagnostic. |
 | 1.0.14 | Version history added to the handover. |
+| 1.0.51 | Accepted newsletter senders are now a list, `CONFIG.senders`. `steverother@substack.com` was added at the owner's request. Matching is still an exact address match, and the Gmail search covers every address in the list.
 | 1.0.50 | Adds the `userinfo.email` permission to the manifest. The dashboard reads the signed-in account with `Session.getEffectiveUser()`, which needs that permission; without it the page showed "Specified permissions are not sufficient". After deploying, open the dashboard and approve the permission prompt once.
 | 1.0.49 | Remove approval is always shown on each preview (disabled when nothing is approved), so it can be found.
 | 1.0.48 | Copy for Substack never copies a tracking address, even if one is in the preview text (`removeTrackingAddresses` in `Index.html`). Test added.

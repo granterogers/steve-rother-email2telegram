@@ -279,8 +279,11 @@ assert.strictEqual(sandbox.isNewsletter_(message(newsletterHeaders(newsletterFro
 assert.strictEqual(sandbox.isNewsletter_(message(newsletterHeaders(newsletterFrom, 'DKIM-Signature: v=1; d=steverother.org; s=x'))), true, 'parent-domain DKIM must pass');
 assert.strictEqual(sandbox.isNewsletter_(message(newsletterHeaders('mailmanager@espavo.org', 'DKIM-Signature: v=1; d=espavo.org; s=x'))), false, 'old sender must no longer match');
 assert.strictEqual(sandbox.isNewsletter_(message(newsletterHeaders('Steve <steve@steverother.org>', 'DKIM-Signature: v=1; d=steverother.org; s=x'))), false, 'personal mail must not match');
+assert.strictEqual(sandbox.isNewsletter_(message(newsletterHeaders('Steve Rother <steverother@substack.com>', 'DKIM-Signature: v=1; d=substack.com; s=x'))), true, 'the Substack sender must pass');
+assert.strictEqual(sandbox.isNewsletter_(message(newsletterHeaders('Steve <steverother@substack.com.evil.example>', 'DKIM-Signature: v=1; d=evil.example; s=x'))), false, 'a look-alike Substack address must not match');
 assert.strictEqual(sandbox.sanitizeSettings_({ sender: 'someone@example.org', gmailQuery: 'from:someone@example.org' }).sender, 'mailmanager@kjbm.steverother.org', 'saved settings must not override the sender');
-assert(sandbox.sanitizeSettings_({}).gmailQuery.startsWith('from:mailmanager@kjbm.steverother.org '));
+assert(sandbox.sanitizeSettings_({}).gmailQuery.startsWith('(from:mailmanager@kjbm.steverother.org OR from:steverother@substack.com) '), 'the Gmail search covers every accepted sender');
+assert.deepStrictEqual(JSON.parse(JSON.stringify(sandbox.sanitizeSettings_({}).senders)), ['mailmanager@kjbm.steverother.org', 'steverother@substack.com'], 'accepted senders come from CONFIG');
 
 // Counters are removed; ordinary numbers stay.
 assert.strictEqual(sandbox.removeCounters_('Day 12 of 30\nWelcome to the teaching.'), 'Welcome to the teaching.');
@@ -392,7 +395,8 @@ sandbox.PropertiesService = { getScriptProperties: () => ({ getProperty: key => 
 assert.strictEqual(sandbox.getSettings_().sender, 'mailmanager@kjbm.steverother.org', 'default sender comes from CONFIG');
 sandbox.saveDashboardSettings({ sender: 'news@example.org' });
 assert.strictEqual(sandbox.getSettings_().sender, 'news@example.org', 'a chosen sender is used');
-assert(sandbox.getSettings_().gmailQuery.startsWith('from:news@example.org '), 'the Gmail search follows the chosen sender');
+assert(sandbox.getSettings_().gmailQuery.includes('from:news@example.org'), 'the Gmail search includes the chosen sender');
+assert(sandbox.getSettings_().gmailQuery.includes('from:steverother@substack.com'), 'a chosen sender is added to the accepted list, not in place of it');
 sandbox.saveDashboardSettings({ sender: 'mailmanager@kjbm.steverother.org' });
 assert.strictEqual(sandbox.getSettings_().sender, 'mailmanager@kjbm.steverother.org', 'choosing the default clears the stored choice');
 assert.throws(() => sandbox.saveDashboardSettings({ sender: 'not-an-address' }), /full email address/);

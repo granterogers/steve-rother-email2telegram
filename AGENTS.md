@@ -6,7 +6,7 @@ Read `README.md` and `HANDOVER.md` before changing this project.
 
 - Keep the solution on Google Apps Script and free-tier services unless the owner explicitly changes that decision.
 - Never commit API keys, bot tokens, numeric private chat IDs, Gmail bodies, stored dry-run output, or Script Properties.
-- Newsletter matching is the exact sender address only (owner decision, version 1.0.17). Do not broaden it without the owner's approval.
+- Newsletter matching is exact From-address matching only, against the list in `CONFIG.senders`. The owner decided the list in version 1.0.17 and added `steverother@substack.com` in version 1.0.51. Do not add addresses without the owner's approval.
 - Never mark Gmail processed before Telegram has confirmed every required message.
 - Preserve locks, bounded retry/backoff, publication journals, and duplicate protection.
 - Keep dry-run mode non-publishing and non-mutating.
